@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#2b2118">
+<title>早安雞｜後台出單</title>
+<style>
+  :root { --main:#c65911; --main2:#fce4d6; --ink:#2b2118; --mut:#8a7b6e; --line:#eadfd5; --bg:#f7f2ed; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif; color:var(--ink); background:var(--bg); }
+  .top { background:var(--ink); color:#fff; padding:10px 16px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; position:sticky; top:0; z-index:3; }
+  .top h1 { font-size:17px; margin:0 auto 0 0; }
+  .sw { display:flex; align-items:center; gap:6px; background:#4a3c30; padding:6px 10px; border-radius:8px; font-size:14px; cursor:pointer; user-select:none; }
+  .sw i { width:34px; height:18px; border-radius:9px; background:#888; position:relative; display:inline-block; }
+  .sw i:after { content:''; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:#fff; transition:.15s; }
+  .sw.on i { background:#3aa856; } .sw.on i:after { left:18px; }
+  button { font-family:inherit; cursor:pointer; }
+  .tb { background:#4a3c30; color:#fff; border:0; border-radius:8px; padding:7px 12px; font-size:14px; }
+  .stat { padding:8px 16px; font-size:13px; color:var(--mut); display:flex; gap:16px; flex-wrap:wrap; }
+  .tabs { display:flex; gap:6px; padding:0 16px 8px; flex-wrap:wrap; }
+  .tabs button { border:1px solid var(--line); background:#fff; border-radius:16px; padding:5px 12px; font-size:14px; }
+  .tabs button.on { background:var(--main); color:#fff; border-color:var(--main); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(290px,1fr)); gap:12px; padding:0 16px 30px; }
+  .card { background:#fff; border-radius:12px; border:1px solid var(--line); padding:12px 14px; display:flex; flex-direction:column; }
+  .card.new { border:2px solid var(--main); box-shadow:0 0 0 3px var(--main2); }
+  .card.done { opacity:.6; }
+  .card .hd { display:flex; justify-content:space-between; align-items:baseline; }
+  .card .no { font-size:26px; font-weight:800; color:var(--main); }
+  .card .ty { font-weight:700; }
+  .card .meta { font-size:13px; color:var(--mut); margin:2px 0 8px; }
+  .card ul { list-style:none; padding:0; margin:0 0 8px; font-size:15px; }
+  .card li { padding:3px 0; border-bottom:1px dashed var(--line); }
+  .card li small { color:var(--mut); display:block; }
+  .card .ft { display:flex; justify-content:space-between; align-items:center; margin-top:auto; padding-top:6px; }
+  .card .tot { font-weight:800; font-size:17px; }
+  .acts { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  .acts button { border:1px solid var(--line); background:#fff; border-radius:8px; padding:6px 10px; font-size:13px; }
+  .acts button.on { background:var(--main); color:#fff; border-color:var(--main); }
+  .pill { font-size:12px; padding:2px 8px; border-radius:10px; background:#eee; }
+  .pill.p { background:#e3f4e6; color:#2c7a3d; } .pill.np { background:#fde2e2; color:#b33; }
+  .login { max-width:340px; margin:80px auto; background:#fff; padding:24px; border-radius:14px; border:1px solid var(--line); }
+  .login input { width:100%; padding:12px; font-size:18px; border:1px solid var(--line); border-radius:10px; margin:12px 0; }
+  .login button, .bigbtn { width:100%; padding:12px; font-size:16px; background:var(--main); color:#fff; border:0; border-radius:10px; }
+  .err { color:#b33; font-size:14px; min-height:1.2em; }
+  .empty { padding:40px; text-align:center; color:var(--mut); grid-column:1/-1; }
+  .panel { background:#fff; margin:0 16px 20px; padding:16px; border-radius:12px; border:1px solid var(--line); }
+  .qrs { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:14px; margin-top:12px; }
+  .qrs div { text-align:center; border:1px dashed var(--line); padding:10px; border-radius:10px; font-weight:700; }
+  .qrs img { width:150px; height:150px; display:block; margin:6px auto; }
+  .pend { margin:10px 16px 0; padding:10px; background:#fff3cd; border:2px solid #e0a800; border-radius:12px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .pend button { font-size:18px; font-weight:800; padding:12px 14px; border-radius:10px; border:0; background:var(--main); color:#fff; }
+  .pend button:disabled { background:#cbbfb5; }
+  select.tb { appearance:auto; }
+  @media (max-width:600px){ .top h1 { width:100%; } .grid { grid-template-columns:1fr; padding:0 10px 30px; } .tabs,.stat{ padding-left:10px; padding-right:10px; } }
+  .toast { position:fixed; right:16px; bottom:16px; background:var(--ink); color:#fff; padding:10px 14px; border-radius:10px; font-size:14px; display:none; z-index:9; }
+
+  /* ---------- 列印 ---------- */
+  #printArea { display:none; }
+  @media print {
+    body { background:#fff; }
+    body > *:not(#printArea) { display:none !important; }
+    #printArea { display:block; }
+  }
+  .rc { font-family:"Microsoft JhengHei","Noto Sans TC",sans-serif; color:#000; font-size:13px; line-height:1.35; padding:0 1mm; }
+  .rc .c { text-align:center; }
+  .rc .store { font-size:15px; font-weight:700; }
+  .rc .big { font-size:30px; font-weight:800; letter-spacing:2px; }
+  .rc .ty { font-size:18px; font-weight:800; border:2px solid #000; display:inline-block; padding:1px 8px; margin:2px 0; }
+  .rc hr { border:0; border-top:1px dashed #000; margin:5px 0; }
+  .rc table { width:100%; border-collapse:collapse; }
+  .rc td { vertical-align:top; padding:2px 0; font-size:14px; }
+  .rc td.q { width:2.4em; text-align:center; font-weight:700; }
+  .rc td.m { width:3.5em; text-align:right; }
+  .rc .ex { font-size:12px; }
+  .rc .note { font-weight:700; font-size:14px; }
+  .rc .tot { font-size:17px; font-weight:800; display:flex; justify-content:space-between; }
+  .rc .copy { page-break-after:always; break-after:page; padding-bottom:6mm; }
+  .rc .copy:last-child { page-break-after:auto; break-after:auto; }
+</style>
+<style id="pageStyle">@page { size: 58mm auto; margin: 0; } .rc { width: 48mm; }</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="printArea"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+var BASE = "https://script.google.com/macros/s/AKfycbyqKHFdCgHrHL3bkHUS9JpVOq0qM2b4fpIz4S6YEVbTZ7F_nCnlGVVzMXzBAwFS0jQJ/exec";   // Google Apps Script 網址（資料都在試算表）
+var PW = '', INFO = null, ORDERS = [], SEEN = {}, FILTER = 'active', VIEW = 'orders';
+var AUTO = true, SOUND = true, QUEUE = [], PRINTING = false, AC = null, POLL = null, FIRST = true;
+
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function ls(k,v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v); }catch(e){ return null; } }
+function toast(t){ var el=$('toast'); el.textContent=t; el.style.display='block'; clearTimeout(el._t); el._t=setTimeout(function(){el.style.display='none';},3000); }
+function call(fn){
+  var args=[].slice.call(arguments,1);
+  return fetch(BASE, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify({fn:fn, args:args}) })
+    .then(function(r){ if(!r.ok) throw new Error('伺服器回應 '+r.status); return r.json(); })
+    .then(function(j){ if(!j.ok) throw new Error(j.error||'發生錯誤'); return j.data; });
+}
+
+AUTO = ls('auto_print') !== '0';
+SOUND = ls('sound') !== '0';
+var IS_ANDROID = /android/i.test(navigator.userAgent);
+var MODE = ls('print_mode') || (IS_ANDROID ? 'rawbt' : 'browser');   // browser = 電腦 Chrome 列印；rawbt = 手機 RawBT
+var RAW_AUTO = ls('rawbt_auto') === '1';                               // RawBT 是否不用點就自動送出
+var WAKE = null;
+
+/* ---------- 登入 ---------- */
+function showLogin(err){
+  $('app').innerHTML = '<div class="login"><h2 style="margin:0">早安雞 後台出單</h2><div style="color:var(--mut);font-size:14px">請輸入後台密碼（在「設定」工作表）</div>'
+    + '<input id="pw" type="password" autofocus><div class="err">'+esc(err||'')+'</div><button id="go">登入</button></div>';
+  var saved = ls('admin_pw'); if(saved) $('pw').value = saved;
+  $('go').onclick = login;
+  $('pw').onkeydown = function(e){ if(e.key==='Enter') login(); };
+}
+function login(){
+  var pw = $('pw').value;
+  try { AC = AC || new (window.AudioContext||window.webkitAudioContext)(); AC.resume(); } catch(e){}
+  $('go').disabled = true; $('go').textContent = '登入中…';
+  call('adminLogin', pw).then(function(info){
+    PW = pw; INFO = info; ls('admin_pw', pw);
+    $('pageStyle').textContent = info.paper===58
+      ? '@page { size: 58mm auto; margin: 0; } .rc { width: 48mm; }'
+      : '@page { size: 80mm auto; margin: 0; } .rc { width: 72mm; }';
+    drawShell(); refresh(); POLL = setInterval(refresh, 5000); keepAwake();
+  }).catch(function(e){ showLogin(e.message); });
+}
+
+/* ---------- 畫面 ---------- */
+function drawShell(){
+  $('app').innerHTML = '<div class="top"><h1>'+esc(INFO.store)+'｜後台</h1>'
+    + '<span class="sw" id="swOpen"><i></i><span>線上接單</span></span>'
+    + '<span class="sw" id="swAuto"><i></i><span>本機負責出單</span></span>'
+    + '<span class="sw" id="swSound"><i></i><span>新單音效</span></span>'
+    + '<select class="tb" id="selMode"><option value="rawbt">手機 RawBT 出單</option><option value="browser">電腦瀏覽器列印</option></select>'
+    + '<span class="sw" id="swRawAuto"><i></i><span>免點自動送出</span></span>'
+    + '<button class="tb" id="bTest">測試列印</button><button class="tb" id="bView">桌號 QR</button></div>'
+    + '<div id="pend"></div><div class="stat" id="stat"></div><div id="body"></div>';
+  $('swOpen').onclick = function(){
+    var v = !INFO.open; this.style.opacity=.5;
+    call('adminSetOpen', PW, v).then(function(r){ INFO.open=r; syncSw(); toast(r?'已開放線上接單':'已暫停線上接單'); });
+  };
+  $('swAuto').onclick = function(){ AUTO=!AUTO; ls('auto_print', AUTO?'1':'0'); syncSw(); if(AUTO) enqueueUnprinted(); };
+  $('swSound').onclick = function(){ SOUND=!SOUND; ls('sound', SOUND?'1':'0'); syncSw(); if(SOUND) beep(); };
+  $('bTest').onclick = function(){ testPrint([{ no:'000', type:'外帶', name:'測試', phone:'0900000000', pickup:'盡快', time:new Date().toLocaleString(), total:58, note:'這是測試單',
+     detail:[{label:'蛋堡', extras:['加蛋'], qty:1, sub:38, note:''},{label:'紅茶', extras:['中','去冰'], qty:1, sub:20, note:'微糖'}] }]); };
+  $('selMode').value = MODE;
+  $('selMode').onchange = function(){ MODE=this.value; ls('print_mode', MODE); syncSw(); drawPending(); };
+  $('swRawAuto').onclick = function(){ RAW_AUTO=!RAW_AUTO; ls('rawbt_auto', RAW_AUTO?'1':'0'); syncSw(); if(AUTO) enqueueUnprinted(); };
+  $('bView').onclick = function(){ VIEW = VIEW==='orders'?'qr':'orders'; this.textContent = VIEW==='qr'?'回訂單':'桌號 QR'; drawBody(); };
+  syncSw(); drawBody();
+}
+function syncSw(){
+  $('swOpen').style.opacity=1;
+  $('swOpen').classList.toggle('on', !!INFO.open);
+  $('swAuto').classList.toggle('on', AUTO);
+  $('swSound').classList.toggle('on', SOUND);
+  $('swRawAuto').classList.toggle('on', RAW_AUTO);
+  $('swRawAuto').style.display = MODE==='rawbt' ? '' : 'none';
+}
+
+function refresh(){
+  call('adminGetOrders', PW).then(function(list){
+    var fresh = [];
+    list.forEach(function(o){ if(!SEEN[o.row]){ SEEN[o.row]=1; if(!FIRST) fresh.push(o); } });
+    ORDERS = list;
+    if(fresh.length){ if(SOUND) beep(); toast('新訂單 '+fresh.map(function(o){return '#'+o.no;}).join('、')); }
+    FIRST = false;
+    if(AUTO) enqueueUnprinted(); else drawPending();
+    if(VIEW==='orders') drawBody();
+    $('stat').innerHTML = '最後更新 '+new Date().toLocaleTimeString()+'　｜　今日 '+list.filter(function(o){return o.status!=='取消';}).length+' 單　營業額 $'
+      + list.filter(function(o){return o.status!=='取消';}).reduce(function(a,b){return a+b.total;},0)
+      + (AUTO?'　｜　<b style="color:#2c7a3d">'+(MODE==='rawbt'?(RAW_AUTO?'RawBT 自動出單中':'新單點一下出單'):'自動列印中')+'</b>（這台裝置）':'')
+      + (WAKE?'　｜　螢幕常亮':'');
+  }).catch(function(e){
+    if(/密碼/.test(e.message)){ clearInterval(POLL); showLogin(e.message); return; }
+    $('stat').innerHTML = '<span style="color:#b33">連線失敗，自動重試中…（'+esc(e.message)+'）</span>';
+  });
+}
+
+function drawBody(){
+  if(VIEW==='qr') return drawQR();
+  var tabs = [['active','未完成'],['all','全部'],['done','已完成'],['cancel','已取消']];
+  var h = '<div class="tabs">'+tabs.map(function(t){ return '<button data-f="'+t[0]+'" class="'+(FILTER===t[0]?'on':'')+'">'+t[1]+'</button>'; }).join('')+'</div><div class="grid">';
+  var list = ORDERS.filter(function(o){
+    if(FILTER==='active') return ['新單','製作中'].indexOf(o.status)>=0;
+    if(FILTER==='done') return ['完成','已取餐'].indexOf(o.status)>=0;
+    if(FILTER==='cancel') return o.status==='取消';
+    return true;
+  });
+  if(!list.length) h += '<div class="empty">目前沒有訂單</div>';
+  list.forEach(function(o){
+    var cls = o.status==='新單'?'new':(['完成','已取餐','取消'].indexOf(o.status)>=0?'done':'');
+    h += '<div class="card '+cls+'"><div class="hd"><span class="no">#'+esc(o.no)+'</span><span class="ty">'+(o.type==='內用'?'內用 '+esc(o.table)+' 桌':'外帶 '+esc(o.pickup))+'</span></div>'
+      + '<div class="meta">'+esc(o.time.slice(11,16))+(o.name?'　'+esc(o.name):'')+(o.phone?'　'+esc(o.phone):'')+'　<span class="pill '+(o.printed?'p':'np')+'">'+(o.printed?'已列印':'未列印')+'</span></div><ul>';
+    o.detail.forEach(function(d){
+      h += '<li><b>'+d.qty+'×</b> '+esc(d.label)+(d.extras.length?'<small>'+esc(d.extras.join(' / '))+'</small>':'')+(d.note?'<small style="color:#b33">備註：'+esc(d.note)+'</small>':'')+'</li>';
+    });
+    h += '</ul>'+(o.note?'<div style="color:#b33;font-size:14px">整單備註：'+esc(o.note)+'</div>':'')
+      + '<div class="ft"><span class="tot">$'+o.total+'</span><span class="pill">'+esc(o.status)+'</span></div><div class="acts">'
+      + ['製作中','完成','已取餐','取消'].map(function(s){ return '<button data-row="'+o.row+'" data-s="'+s+'" class="'+(o.status===s?'on':'')+'">'+s+'</button>'; }).join('')
+      + '<button data-print="'+o.row+'">🖨 補印</button></div></div>';
+  });
+  h += '</div>';
+  $('body').innerHTML = h;
+  $('body').querySelectorAll('[data-f]').forEach(function(b){ b.onclick=function(){ FILTER=b.dataset.f; drawBody(); }; });
+  $('body').querySelectorAll('[data-s]').forEach(function(b){ b.onclick=function(){
+    var s=b.dataset.s, row=Number(b.dataset.row);
+    if(s==='取消' && !confirmCancel(row)) return;
+    var o=ORDERS.find(function(x){return x.row===row;}); if(o) o.status=s; drawBody();
+    call('adminSetStatus', PW, row, s).catch(function(e){ toast(e.message); });
+  }; });
+  $('body').querySelectorAll('[data-print]').forEach(function(b){ b.onclick=function(){
+    var o=ORDERS.find(function(x){return x.row===Number(b.dataset.print);}); if(o) testPrint([o]);
+  }; });
+}
+var CANCEL_ARM = {};
+function confirmCancel(row){
+  // 不用 confirm() 視窗（會卡住自動列印），改成連按兩次才取消
+  if(CANCEL_ARM[row] && Date.now()-CANCEL_ARM[row] < 3000){ delete CANCEL_ARM[row]; return true; }
+  CANCEL_ARM[row] = Date.now(); toast('再按一次「取消」確認取消這張單'); return false;
+}
+
+function drawQR(){
+  var n = Number(ls('tables')||10);
+  var h = '<div class="panel"><b>點餐 QR Code</b>　桌數 <input id="nT" type="number" min="1" max="60" value="'+n+'" style="width:70px;padding:4px"> '
+    + '<span style="color:var(--mut);font-size:13px">（印 QR 請用一般 Chrome 視窗開這頁，不要用自動列印的那個視窗）</span>'
+    + '<div class="qrs">' + qrBox('外帶點餐', BASE);
+  for(var i=1;i<=n;i++) h += qrBox('第 '+i+' 桌', BASE+'?table='+i);
+  h += '</div><div style="margin-top:12px;font-size:13px;color:var(--mut)">外帶網址：'+esc(BASE)+'<br>後台網址：'+esc(BASE)+'?page=admin</div></div>';
+  $('body').innerHTML = h;
+  $('nT').onchange = function(){ ls('tables', Math.max(1,Math.min(60,Number(this.value)||10))); drawQR(); };
+}
+function qrBox(t,url){ return '<div>'+esc(t)+'<img src="https://api.qrserver.com/v1/create-qr-code/?size=300x300&margin=8&data='+encodeURIComponent(url)+'"><span style="font-size:12px;font-weight:400">掃碼點餐・到店付款</span></div>'; }
+
+/* ---------- 音效 ---------- */
+function beep(){
+  try {
+    AC = AC || new (window.AudioContext||window.webkitAudioContext)();
+    [0,0.25,0.5].forEach(function(t,i){
+      var o=AC.createOscillator(), g=AC.createGain(); o.frequency.value = i===2?1320:990;
+      o.connect(g); g.connect(AC.destination); g.gain.setValueAtTime(0.25, AC.currentTime+t);
+      g.gain.exponentialRampToValueAtTime(0.001, AC.currentTime+t+0.2); o.start(AC.currentTime+t); o.stop(AC.currentTime+t+0.22);
+    });
+  } catch(e){}
+}
+
+/* ---------- 列印 ---------- */
+function needPrint(o){ return !o.printed && o.status!=='取消'; }
+function enqueueUnprinted(){
+  if(MODE==='rawbt' && !RAW_AUTO){ drawPending(); return; }       // 點一下出單模式：只列出待列印
+  ORDERS.slice().reverse().forEach(function(o){
+    if(needPrint(o) && !QUEUE.some(function(q){return q.row===o.row;}) && !(PRINTING && PRINTING.row===o.row)) QUEUE.push(o);
+  });
+  processQueue();
+}
+function processQueue(){
+  if(PRINTING || !QUEUE.length) return;
+  var o = QUEUE.shift(); PRINTING = o;
+  printOrder(o, function(){ PRINTING = false; setTimeout(processQueue, MODE==='rawbt' ? 2500 : 300); });
+}
+function printOrder(o, done){
+  var finish = function(){
+    o.printed = true; drawPending();
+    call('adminMarkPrinted', PW, o.row).catch(function(){}).then(function(){ if(done) done(); });
+  };
+  if(MODE==='rawbt') { rawbtPrint([o]); setTimeout(finish, 800); }
+  else printNow([o], finish);
+}
+/* 待列印列（RawBT 點一下出單模式） */
+function drawPending(){
+  var el = $('pend'); if(!el) return;
+  if(!AUTO || MODE!=='rawbt' || RAW_AUTO){ el.innerHTML=''; return; }
+  var list = ORDERS.filter(needPrint).slice().reverse();
+  el.innerHTML = list.length ? '<div class="pend"><b>待出單 '+list.length+' 張</b>' + list.map(function(o){
+    return '<button data-pp="'+o.row+'">🖨 #'+esc(o.no)+'　'+(o.type==='內用'?esc(o.table)+'桌':'外帶')+'　$'+o.total+'</button>'; }).join('') + '</div>' : '';
+  el.querySelectorAll('[data-pp]').forEach(function(b){ b.onclick=function(){
+    var o=ORDERS.find(function(x){return x.row===Number(b.dataset.pp);}); if(o){ b.disabled=true; printOrder(o); }
+  }; });
+}
+/* ---------- RawBT：把出單畫成圖片送給手機上的 RawBT App ---------- */
+function rawbtPrint(list){
+  var url = 'rawbt:' + receiptCanvas(list).toDataURL('image/png');   // rawbt:data:image/png;base64,....
+  try { window.location.href = url; } catch(e){ toast('無法開啟 RawBT：'+e.message); }
+}
+function receiptCanvas(list){
+  var paper = (INFO && INFO.paper) || 58, W = paper===58 ? 384 : 576, S = W/384, P = Math.round(6*S);
+  var c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = W; c.height = 6000;
+  g.fillStyle='#fff'; g.fillRect(0,0,W,c.height); g.fillStyle='#000'; g.textBaseline='top';
+  var y = P, FF = '"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif';
+  function font(px, bold){ g.font = (bold?'bold ':'') + Math.round(px*S) + 'px ' + FF; return Math.round(px*S*1.3); }
+  function wrap(t, maxW){ var out=[], line=''; String(t).split('').forEach(function(ch){ if(ch==='\n'){ out.push(line); line=''; return; } if(g.measureText(line+ch).width>maxW && line){ out.push(line); line=ch; } else line+=ch; }); out.push(line); return out; }
+  function text(t, px, bold, align){ var lh=font(px,bold); wrap(t, W-2*P).forEach(function(l){ var x = align==='c' ? (W-g.measureText(l).width)/2 : P; g.fillText(l, x, y); y+=lh; }); }
+  function lr(l, r, px, bold){ var lh=font(px,bold); var rw=g.measureText(r).width; g.fillText(l, P, y); g.fillText(r, W-P-rw, y); y+=lh; }
+  function hr(){ y+=Math.round(4*S); g.save(); g.setLineDash([6*S,4*S]); g.lineWidth=2*S; g.beginPath(); g.moveTo(P,y); g.lineTo(W-P,y); g.stroke(); g.restore(); y+=Math.round(8*S); }
+  var copies = (INFO && INFO.copies) || 1;
+  list.forEach(function(o){ for(var k=0;k<copies;k++){
+    text(INFO.store, 22, true, 'c'); if(INFO.phone) text(INFO.phone, 18, false, 'c'); hr();
+    text('單號', 18, false, 'c'); text('#'+o.no, 46, true, 'c');
+    var tag = o.type==='內用' ? '內用　第 '+o.table+' 桌' : '外帶';
+    font(28,true); var tw=g.measureText(tag).width, bh=Math.round(40*S), bx=(W-tw)/2-10*S;
+    g.lineWidth=3*S; g.strokeRect(bx, y, tw+20*S, bh); g.fillText(tag, (W-tw)/2, y+5*S); y+=bh+Math.round(8*S);
+    if(o.type!=='內用'){ text('取餐：'+(o.pickup||'盡快'), 24, true); text('姓名：'+o.name, 20); text('電話：'+o.phone, 20); }
+    text('下單：'+o.time, 18); hr();
+    o.detail.forEach(function(d){
+      var lh=font(22,true), qw=Math.round(44*S), mw=Math.round(70*S), sub='$'+d.sub;
+      g.fillText(d.qty+'×', P, y); var rw=g.measureText(sub).width; g.fillText(sub, W-P-rw, y);
+      var lines = wrap(d.label, W-2*P-qw-mw); lines.forEach(function(l){ g.fillText(l, P+qw, y); y+=lh; });
+      if(d.extras.length){ var lh2=font(19,false); wrap(d.extras.join(' / '), W-2*P-qw).forEach(function(l){ g.fillText(l, P+qw, y); y+=lh2; }); }
+      if(d.note){ var lh3=font(21,true); wrap('※'+d.note, W-2*P-qw).forEach(function(l){ g.fillText(l, P+qw, y); y+=lh3; }); }
+      y+=Math.round(4*S);
+    });
+    hr(); if(o.note){ text('整單備註：'+o.note, 21, true); hr(); }
+    lr('合計', '$'+o.total, 28, true); text('到店付款・謝謝光臨', 18, false, 'c');
+    y += Math.round(70*S);                       // 手撕留白，撕紙時不會撕到字
+    if(k<copies-1 || list.length>1){ hr(); y+=Math.round(20*S); }
+  }});
+  var out = document.createElement('canvas'); out.width = W; out.height = Math.ceil(y);
+  out.getContext('2d').drawImage(c, 0, 0); return out;
+}
+/* ---------- 螢幕常亮（手機當主機） ---------- */
+function keepAwake(){
+  if(!('wakeLock' in navigator)) return;
+  navigator.wakeLock.request('screen').then(function(l){ WAKE=l; l.addEventListener('release', function(){ WAKE=null; }); }).catch(function(){});
+}
+document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='visible' && PW){ keepAwake(); refresh(); } });
+
+function receiptHtml(o){
+  var h = '<div class="c store">'+esc(INFO.store)+'</div><div class="c">'+esc(INFO.phone||'')+'</div><hr>'
+    + '<div class="c">單號</div><div class="c big">#'+esc(o.no)+'</div>'
+    + '<div class="c"><span class="ty">'+(o.type==='內用'?'內用　第 '+esc(o.table)+' 桌':'外帶')+'</span></div>';
+  if(o.type!=='內用') h += '<div>取餐：<b>'+esc(o.pickup||'盡快')+'</b></div><div>姓名：'+esc(o.name)+'</div><div>電話：'+esc(o.phone)+'</div>';
+  h += '<div>下單：'+esc(o.time)+'</div><hr><table>';
+  o.detail.forEach(function(d){
+    h += '<tr><td class="q">'+d.qty+'×</td><td>'+esc(d.label)+(d.extras.length?'<div class="ex">'+esc(d.extras.join(' / '))+'</div>':'')
+       + (d.note?'<div class="note">※'+esc(d.note)+'</div>':'')+'</td><td class="m">$'+d.sub+'</td></tr>';
+  });
+  h += '</table><hr>' + (o.note?'<div class="note">整單備註：'+esc(o.note)+'</div><hr>':'')
+    + '<div class="tot"><span>合計</span><span>$'+o.total+'</span></div><div class="c" style="margin-top:4px">到店付款・謝謝光臨</div>';
+  return h;
+}
+function testPrint(list){ if(MODE==='rawbt') rawbtPrint(list); else printNow(list, null); }
+function printNow(list, done){
+  var copies = (INFO && INFO.copies) || 1, h = '<div class="rc">';
+  list.forEach(function(o){ for(var i=0;i<copies;i++) h += '<div class="copy">'+receiptHtml(o)+'</div>'; });
+  $('printArea').innerHTML = h + '</div>';
+  setTimeout(function(){
+    try { window.print(); } catch(e){ toast('列印失敗：'+e.message); }
+    setTimeout(function(){ $('printArea').innerHTML=''; if(done) done(); }, 1200);
+  }, 150);
+}
+
+showLogin();
+</script>
+</body>
+</html>
