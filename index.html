@@ -111,6 +111,7 @@ var VOICE = ls('voice') !== '0';                          // 新單語音播報
 var REMIND = ls('remind') === '1';                        // 未出單提醒
 var REMIND_SEC = Number(ls('remind_sec') || 60);          // 提醒間隔（秒）
 var LAST_REMIND = 0;
+var PSCALE = Number(ls('print_scale') || 1);              // 出單字體大小倍率
 
 /* ---------- 登入 ---------- */
 function showLogin(err){
@@ -147,6 +148,7 @@ function drawShell(){
     + '<select class="tb" id="selMode"><option value="serial">藍牙直連（自動出單）</option><option value="rawbt">手機 RawBT 出單</option><option value="browser">電腦瀏覽器列印</option></select>'
     + '<button class="tb" id="bConn">連接出單機</button>'
     + '<span class="sw" id="swRawAuto"><i></i><span>免點自動送出</span></span>'
+    + '<select class="tb" id="selFont"><option value="0.85">出單字體：小</option><option value="1">出單字體：標準</option><option value="1.2">出單字體：大</option><option value="1.4">出單字體：特大</option></select>'
     + '<button class="tb" id="bTest">測試列印</button><button class="tb" id="bView">桌號 QR</button></div>'
     + '<div id="pend"></div><div class="stat" id="stat"></div><div id="body"></div>';
   $('swOpen').onclick = function(){
@@ -165,6 +167,8 @@ function drawShell(){
   $('selMode').onchange = function(){ MODE=this.value; ls('print_mode', MODE); syncSw(); drawPending();
     if(MODE==='serial'){ if(!serialSupported()) toast('這支手機的 Chrome 不支援藍牙直連，請更新 Chrome'); else serialAuto().then(function(){ syncSw(); drawPending(); if(AUTO) enqueueUnprinted(); }); } };
   $('bConn').onclick = serialConnect;
+  $('selFont').value = String(PSCALE);
+  $('selFont').onchange = function(){ PSCALE = Number(this.value); ls('print_scale', PSCALE); toast('已改字體大小，按「測試列印」看看'); };
   $('swRawAuto').onclick = function(){ RAW_AUTO=!RAW_AUTO; ls('rawbt_auto', RAW_AUTO?'1':'0'); syncSw(); if(AUTO) enqueueUnprinted(); };
   $('bView').onclick = function(){ VIEW = VIEW==='orders'?'qr':'orders'; this.textContent = VIEW==='qr'?'回訂單':'桌號 QR'; drawBody(); };
   syncSw(); drawBody();
@@ -359,7 +363,7 @@ function receiptCanvas(list){
   c.width = W; c.height = 6000;
   g.fillStyle='#fff'; g.fillRect(0,0,W,c.height); g.fillStyle='#000'; g.textBaseline='top';
   var y = P, FF = '"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif';
-  function font(px, bold){ g.font = (bold?'bold ':'') + Math.round(px*S) + 'px ' + FF; return Math.round(px*S*1.3); }
+  function font(px, bold){ var z = px*S*PSCALE; g.font = (bold?'bold ':'') + Math.round(z) + 'px ' + FF; return Math.round(z*1.3); }
   function wrap(t, maxW){ var out=[], line=''; String(t).split('').forEach(function(ch){ if(ch==='\n'){ out.push(line); line=''; return; } if(g.measureText(line+ch).width>maxW && line){ out.push(line); line=ch; } else line+=ch; }); out.push(line); return out; }
   function text(t, px, bold, align){ var lh=font(px,bold); wrap(t, W-2*P).forEach(function(l){ var x = align==='c' ? (W-g.measureText(l).width)/2 : P; g.fillText(l, x, y); y+=lh; }); }
   function lr(l, r, px, bold){ var lh=font(px,bold); var rw=g.measureText(r).width; g.fillText(l, P, y); g.fillText(r, W-P-rw, y); y+=lh; }
@@ -369,12 +373,12 @@ function receiptCanvas(list){
     text(INFO.store, 22, true, 'c'); if(INFO.phone) text(INFO.phone, 18, false, 'c'); hr();
     text('單號', 18, false, 'c'); text('#'+o.no, 46, true, 'c');
     var tag = o.type==='內用' ? '內用　第 '+o.table+' 桌' : '外帶';
-    font(28,true); var tw=g.measureText(tag).width, bh=Math.round(40*S), bx=(W-tw)/2-10*S;
+    font(28,true); var tw=g.measureText(tag).width, bh=Math.round(40*S*PSCALE), bx=(W-tw)/2-10*S;
     g.lineWidth=3*S; g.strokeRect(bx, y, tw+20*S, bh); g.fillText(tag, (W-tw)/2, y+5*S); y+=bh+Math.round(8*S);
     if(o.type!=='內用'){ text('取餐：'+(o.pickup||'盡快'), 24, true); text('姓名：'+o.name, 20); text('電話：'+o.phone, 20); }
     text('下單：'+o.time, 18); hr();
     o.detail.forEach(function(d){
-      var lh=font(22,true), qw=Math.round(44*S), mw=Math.round(70*S), sub='$'+d.sub;
+      var lh=font(22,true), qw=Math.round(44*S*PSCALE), mw=Math.round(70*S*PSCALE), sub='$'+d.sub;
       g.fillText(d.qty+'×', P, y); var rw=g.measureText(sub).width; g.fillText(sub, W-P-rw, y);
       var lines = wrap(d.label, W-2*P-qw-mw); lines.forEach(function(l){ g.fillText(l, P+qw, y); y+=lh; });
       if(d.extras.length){ var lh2=font(19,false); wrap(d.extras.join(' / '), W-2*P-qw).forEach(function(l){ g.fillText(l, P+qw, y); y+=lh2; }); }
