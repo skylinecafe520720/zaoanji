@@ -107,6 +107,10 @@ var IS_ANDROID = /android/i.test(navigator.userAgent);
 var MODE = ls('print_mode') || (IS_ANDROID ? 'rawbt' : 'browser');   // browser = 電腦 Chrome 列印；rawbt = 手機 RawBT
 var RAW_AUTO = ls('rawbt_auto') === '1';                               // RawBT 是否不用點就自動送出
 var WAKE = null;
+var VOICE = ls('voice') !== '0';                          // 新單語音播報
+var REMIND = ls('remind') === '1';                        // 未出單提醒
+var REMIND_SEC = Number(ls('remind_sec') || 60);          // 提醒間隔（秒）
+var LAST_REMIND = 0;
 
 /* ---------- 登入 ---------- */
 function showLogin(err){
@@ -119,6 +123,7 @@ function showLogin(err){
 function login(){
   var pw = $('pw').value;
   try { AC = AC || new (window.AudioContext||window.webkitAudioContext)(); AC.resume(); } catch(e){}
+  unlockSpeech();
   $('go').disabled = true; $('go').textContent = '登入中…';
   call('adminLogin', pw).then(function(info){
     PW = pw; INFO = info; ls('admin_pw', pw);
@@ -134,7 +139,10 @@ function drawShell(){
   $('app').innerHTML = '<div class="top"><h1>'+esc(INFO.store)+'｜後台</h1>'
     + '<span class="sw" id="swOpen"><i></i><span>線上接單</span></span>'
     + '<span class="sw" id="swAuto"><i></i><span>本機負責出單</span></span>'
-    + '<span class="sw" id="swSound"><i></i><span>新單音效</span></span>'
+    + '<span class="sw" id="swSound"><i></i><span>語音播報</span></span>'
+    + '<span class="sw" id="swRemind"><i></i><span>未出單提醒</span></span>'
+    + '<select class="tb" id="selRemind"><option value="30">每 30 秒</option><option value="60">每 1 分鐘</option><option value="120">每 2 分鐘</option><option value="180">每 3 分鐘</option><option value="300">每 5 分鐘</option></select>'
+    + '<button class="tb" id="bVoice">測試語音</button>'
     + '<select class="tb" id="selMode"><option value="rawbt">手機 RawBT 出單</option><option value="browser">電腦瀏覽器列印</option></select>'
     + '<span class="sw" id="swRawAuto"><i></i><span>免點自動送出</span></span>'
     + '<button class="tb" id="bTest">測試列印</button><button class="tb" id="bView">桌號 QR</button></div>'
@@ -144,7 +152,11 @@ function drawShell(){
     call('adminSetOpen', PW, v).then(function(r){ INFO.open=r; syncSw(); toast(r?'已開放線上接單':'已暫停線上接單'); });
   };
   $('swAuto').onclick = function(){ AUTO=!AUTO; ls('auto_print', AUTO?'1':'0'); syncSw(); if(AUTO) enqueueUnprinted(); };
-  $('swSound').onclick = function(){ SOUND=!SOUND; ls('sound', SOUND?'1':'0'); syncSw(); if(SOUND) beep(); };
+  $('swSound').onclick = function(){ VOICE=!VOICE; ls('voice', VOICE?'1':'0'); syncSw(); if(VOICE) say('語音播報已開啟'); };
+  $('swRemind').onclick = function(){ REMIND=!REMIND; ls('remind', REMIND?'1':'0'); LAST_REMIND=Date.now(); syncSw(); say(REMIND ? '未出單提醒已開啟，'+secText(REMIND_SEC)+'提醒一次' : '未出單提醒已關閉'); };
+  $('selRemind').value = String(REMIND_SEC);
+  $('selRemind').onchange = function(){ REMIND_SEC=Number(this.value); ls('remind_sec', REMIND_SEC); LAST_REMIND=Date.now(); toast('未出單提醒：'+secText(REMIND_SEC)+'一次'); };
+  $('bVoice').onclick = function(){ say(orderSpeech({no:'012', type:'外帶', pickup:'07:30'})); say(orderSpeech({no:'013', type:'內用', table:'5'})); };
   $('bTest').onclick = function(){ testPrint([{ no:'000', type:'外帶', name:'測試', phone:'0900000000', pickup:'盡快', time:new Date().toLocaleString(), total:58, note:'這是測試單',
      detail:[{label:'蛋堡', extras:['加蛋'], qty:1, sub:38, note:''},{label:'紅茶', extras:['中','去冰'], qty:1, sub:20, note:'微糖'}] }]); };
   $('selMode').value = MODE;
@@ -157,7 +169,9 @@ function syncSw(){
   $('swOpen').style.opacity=1;
   $('swOpen').classList.toggle('on', !!INFO.open);
   $('swAuto').classList.toggle('on', AUTO);
-  $('swSound').classList.toggle('on', SOUND);
+  $('swSound').classList.toggle('on', VOICE);
+  $('swRemind').classList.toggle('on', REMIND);
+  $('selRemind').style.display = REMIND ? '' : 'none';
   $('swRawAuto').classList.toggle('on', RAW_AUTO);
   $('swRawAuto').style.display = MODE==='rawbt' ? '' : 'none';
 }
@@ -167,7 +181,8 @@ function refresh(){
     var fresh = [];
     list.forEach(function(o){ if(!SEEN[o.row]){ SEEN[o.row]=1; if(!FIRST) fresh.push(o); } });
     ORDERS = list;
-    if(fresh.length){ if(SOUND) beep(); toast('新訂單 '+fresh.map(function(o){return '#'+o.no;}).join('、')); }
+    if(fresh.length){ if(VOICE) fresh.slice().reverse().forEach(function(o){ say(orderSpeech(o)); }); toast('新訂單 '+fresh.map(function(o){return '#'+o.no;}).join('、')); LAST_REMIND=Date.now(); }
+    checkRemind();
     FIRST = false;
     if(AUTO) enqueueUnprinted(); else drawPending();
     if(VIEW==='orders') drawBody();
@@ -235,6 +250,45 @@ function drawQR(){
   $('nT').onchange = function(){ ls('tables', Math.max(1,Math.min(60,Number(this.value)||10))); drawQR(); };
 }
 function qrBox(t,url){ return '<div>'+esc(t)+'<img src="https://api.qrserver.com/v1/create-qr-code/?size=300x300&margin=8&data='+encodeURIComponent(url)+'"><span style="font-size:12px;font-weight:400">掃碼點餐・到店付款</span></div>'; }
+
+/* ---------- 語音播報 ---------- */
+var ZH_VOICE = null;
+function pickVoice(){
+  if(!('speechSynthesis' in window)) return;
+  var vs = speechSynthesis.getVoices();
+  ZH_VOICE = vs.find(function(v){ return /zh[-_]TW/i.test(v.lang); }) || vs.find(function(v){ return /zh[-_](HK|Hant)/i.test(v.lang); }) || vs.find(function(v){ return /^zh/i.test(v.lang); }) || null;
+}
+if('speechSynthesis' in window){ pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+function unlockSpeech(){ try { var u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch(e){} }
+function say(text){
+  if(!('speechSynthesis' in window)){ beep(); return; }       // 不支援語音的瀏覽器才用嗶聲
+  try {
+    var u = new SpeechSynthesisUtterance(text);
+    u.lang = ZH_VOICE ? ZH_VOICE.lang : 'zh-TW'; if(ZH_VOICE) u.voice = ZH_VOICE;
+    u.rate = 0.95; u.volume = 1;
+    speechSynthesis.speak(u);
+  } catch(e){ beep(); }
+}
+var ZH_DIGIT = '零一二三四五六七八九';
+function noSpeech(no){ return String(no).replace(/\d/g, function(d){ return ZH_DIGIT[d]; }) + '號'; }
+function timeSpeech(t){ var m = /^(\d{1,2}):(\d{2})$/.exec(t||''); if(!m) return ''; var h=Number(m[1]), mi=Number(m[2]); return h+'點'+(mi ? mi+'分' : ''); }
+function orderSpeech(o){
+  if(o.type==='內用') return '新訂單，' + noSpeech(o.no) + '，內用，' + o.table + '桌';
+  var t = timeSpeech(o.pickup);
+  return '新訂單，' + noSpeech(o.no) + '，外帶，' + (t ? t+'取餐' : '盡快取餐');
+}
+function secText(s){ return s < 60 ? s+'秒' : (s/60)+'分鐘'; }
+/* 未出單提醒：還有沒出單的單，就每隔設定的時間唸一次 */
+function checkRemind(){
+  if(!REMIND || !AUTO || !PW) return;
+  var list = ORDERS.filter(needPrint);
+  if(!list.length){ LAST_REMIND = Date.now(); return; }
+  if(Date.now() - LAST_REMIND < REMIND_SEC*1000) return;
+  LAST_REMIND = Date.now();
+  var nos = list.slice().reverse().slice(0,5).map(function(o){ return noSpeech(o.no); }).join('、');
+  say('提醒，還有' + list.length + '張單還沒出單，' + nos + (list.length>5 ? '等' : ''));
+}
+setInterval(checkRemind, 5000);
 
 /* ---------- 音效 ---------- */
 function beep(){
