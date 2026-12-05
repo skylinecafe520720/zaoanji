@@ -131,6 +131,7 @@ function login(){
       ? '@page { size: 58mm auto; margin: 0; } .rc { width: 48mm; }'
       : '@page { size: 80mm auto; margin: 0; } .rc { width: 72mm; }';
     drawShell(); refresh(); POLL = setInterval(refresh, 5000); keepAwake();
+    if(MODE==='serial') serialAuto().then(function(){ syncSw(); drawPending(); if(AUTO) enqueueUnprinted(); });
   }).catch(function(e){ showLogin(e.message); });
 }
 
@@ -143,7 +144,8 @@ function drawShell(){
     + '<span class="sw" id="swRemind"><i></i><span>未出單提醒</span></span>'
     + '<select class="tb" id="selRemind"><option value="30">每 30 秒</option><option value="60">每 1 分鐘</option><option value="120">每 2 分鐘</option><option value="180">每 3 分鐘</option><option value="300">每 5 分鐘</option></select>'
     + '<button class="tb" id="bVoice">測試語音</button>'
-    + '<select class="tb" id="selMode"><option value="rawbt">手機 RawBT 出單</option><option value="browser">電腦瀏覽器列印</option></select>'
+    + '<select class="tb" id="selMode"><option value="serial">藍牙直連（自動出單）</option><option value="rawbt">手機 RawBT 出單</option><option value="browser">電腦瀏覽器列印</option></select>'
+    + '<button class="tb" id="bConn">連接出單機</button>'
     + '<span class="sw" id="swRawAuto"><i></i><span>免點自動送出</span></span>'
     + '<button class="tb" id="bTest">測試列印</button><button class="tb" id="bView">桌號 QR</button></div>'
     + '<div id="pend"></div><div class="stat" id="stat"></div><div id="body"></div>';
@@ -160,7 +162,9 @@ function drawShell(){
   $('bTest').onclick = function(){ testPrint([{ no:'000', type:'外帶', name:'測試', phone:'0900000000', pickup:'盡快', time:new Date().toLocaleString(), total:58, note:'這是測試單',
      detail:[{label:'蛋堡', extras:['加蛋'], qty:1, sub:38, note:''},{label:'紅茶', extras:['中','去冰'], qty:1, sub:20, note:'微糖'}] }]); };
   $('selMode').value = MODE;
-  $('selMode').onchange = function(){ MODE=this.value; ls('print_mode', MODE); syncSw(); drawPending(); };
+  $('selMode').onchange = function(){ MODE=this.value; ls('print_mode', MODE); syncSw(); drawPending();
+    if(MODE==='serial'){ if(!serialSupported()) toast('這支手機的 Chrome 不支援藍牙直連，請更新 Chrome'); else serialAuto().then(function(){ syncSw(); drawPending(); if(AUTO) enqueueUnprinted(); }); } };
+  $('bConn').onclick = serialConnect;
   $('swRawAuto').onclick = function(){ RAW_AUTO=!RAW_AUTO; ls('rawbt_auto', RAW_AUTO?'1':'0'); syncSw(); if(AUTO) enqueueUnprinted(); };
   $('bView').onclick = function(){ VIEW = VIEW==='orders'?'qr':'orders'; this.textContent = VIEW==='qr'?'回訂單':'桌號 QR'; drawBody(); };
   syncSw(); drawBody();
@@ -174,6 +178,9 @@ function syncSw(){
   $('selRemind').style.display = REMIND ? '' : 'none';
   $('swRawAuto').classList.toggle('on', RAW_AUTO);
   $('swRawAuto').style.display = MODE==='rawbt' ? '' : 'none';
+  $('bConn').style.display = MODE==='serial' ? '' : 'none';
+  $('bConn').textContent = SER.ok ? '出單機已連線 ✓' : '連接出單機';
+  $('bConn').style.background = SER.ok ? '#2c7a3d' : '#b33';
 }
 
 function refresh(){
@@ -188,7 +195,7 @@ function refresh(){
     if(VIEW==='orders') drawBody();
     $('stat').innerHTML = '最後更新 '+new Date().toLocaleTimeString()+'　｜　今日 '+list.filter(function(o){return o.status!=='取消';}).length+' 單　營業額 $'
       + list.filter(function(o){return o.status!=='取消';}).reduce(function(a,b){return a+b.total;},0)
-      + (AUTO?'　｜　<b style="color:#2c7a3d">'+(MODE==='rawbt'?(RAW_AUTO?'RawBT 自動出單中':'新單點一下出單'):'自動列印中')+'</b>（這台裝置）':'')
+      + (AUTO?'　｜　<b style="color:'+(MODE==='serial'&&!SER.ok?'#b33':'#2c7a3d')+'">'+(MODE==='serial'?(SER.ok?'藍牙直連自動出單中':'出單機未連線'):MODE==='rawbt'?(RAW_AUTO?'RawBT 自動出單中':'新單點一下出單'):'自動列印中')+'</b>（這台裝置）':'')
       + (WAKE?'　｜　螢幕常亮':'');
   }).catch(function(e){
     if(/密碼/.test(e.message)){ clearInterval(POLL); showLogin(e.message); return; }
@@ -306,6 +313,7 @@ function beep(){
 function needPrint(o){ return !o.printed && o.status!=='取消'; }
 function enqueueUnprinted(){
   if(MODE==='rawbt' && !RAW_AUTO){ drawPending(); return; }       // 點一下出單模式：只列出待列印
+  if(MODE==='serial' && !SER.ok){ drawPending(); return; }          // 出單機沒連上：先留著，連上後自動補印
   ORDERS.slice().reverse().forEach(function(o){
     if(needPrint(o) && !QUEUE.some(function(q){return q.row===o.row;}) && !(PRINTING && PRINTING.row===o.row)) QUEUE.push(o);
   });
@@ -321,14 +329,19 @@ function printOrder(o, done){
     o.printed = true; drawPending();
     call('adminMarkPrinted', PW, o.row).catch(function(){}).then(function(){ if(done) done(); });
   };
-  if(MODE==='rawbt') { rawbtPrint([o]); setTimeout(finish, 800); }
+  if(MODE==='serial') {
+    serialPrint([o]).then(finish).catch(function(e){ failToast('出單失敗：'+e.message); drawPending(); if(done) done(); });
+  }
+  else if(MODE==='rawbt') { rawbtPrint([o]); setTimeout(finish, 800); }
   else printNow([o], finish);
 }
 /* 待列印列（RawBT 點一下出單模式） */
 function drawPending(){
   var el = $('pend'); if(!el) return;
-  if(!AUTO || MODE!=='rawbt' || RAW_AUTO){ el.innerHTML=''; return; }
+  var serialDown = MODE==='serial' && !SER.ok;
+  if(!AUTO || !((MODE==='rawbt' && !RAW_AUTO) || serialDown)){ el.innerHTML=''; return; }
   var list = ORDERS.filter(needPrint).slice().reverse();
+  if(serialDown){ el.innerHTML = '<div class="pend" style="border-color:#b33;background:#fde2e2"><b style="color:#b33">出單機未連線</b><button id="bConn2">連接出單機</button>' + (list.length ? '<span>待出單 '+list.length+' 張，連線後會自動補印</span>' : '') + '</div>'; $('bConn2').onclick = serialConnect; return; }
   el.innerHTML = list.length ? '<div class="pend"><b>待出單 '+list.length+' 張</b>' + list.map(function(o){
     return '<button data-pp="'+o.row+'">🖨 #'+esc(o.no)+'　'+(o.type==='內用'?esc(o.table)+'桌':'外帶')+'　$'+o.total+'</button>'; }).join('') + '</div>' : '';
   el.querySelectorAll('[data-pp]').forEach(function(b){ b.onclick=function(){
@@ -376,6 +389,73 @@ function receiptCanvas(list){
   var out = document.createElement('canvas'); out.width = W; out.height = Math.ceil(y);
   out.getContext('2d').drawImage(c, 0, 0); return out;
 }
+/* ---------- 藍牙直連：網頁直接用藍牙（Web Serial / SPP）送 ESC/POS 給出單機 ---------- */
+var SPP = '00001101-0000-1000-8000-00805f9b34fb';
+var SER = { port:null, writer:null, ok:false };
+var LAST_FAIL_TOAST = 0;
+function failToast(t){ if(Date.now()-LAST_FAIL_TOAST > 15000){ LAST_FAIL_TOAST = Date.now(); toast(t); } }
+function serialSupported(){ return 'serial' in navigator; }
+function serialConnect(){      // 要由手指按下呼叫（第一次選出單機）
+  if(!serialSupported()){ toast('這支手機的 Chrome 不支援藍牙直連，請到 Google Play 更新 Chrome'); return; }
+  navigator.serial.requestPort({ filters:[{ bluetoothServiceClassId: SPP }], allowedBluetoothServiceClassIds:[SPP] })
+    .then(function(p){ return serialOpen(p); })
+    .then(function(){ toast('出單機已連線'); syncSw(); drawPending(); if(AUTO) enqueueUnprinted(); })
+    .catch(function(e){ syncSw(); drawPending(); if(e && e.name==='NotFoundError') return; toast('連線失敗：'+(e && e.message || e)); });
+}
+function serialOpen(p){
+  var pre = (SER.port && SER.port !== p) ? serialClose() : Promise.resolve();
+  return pre.then(function(){
+    SER.port = p;
+    return p.open({ baudRate: 9600 }).catch(function(e){ if(!/already open/i.test(e.message)) throw e; });
+  }).then(function(){
+    if(!p.writable) throw new Error('出單機沒有回應');
+    if(!SER.writer) SER.writer = p.writable.getWriter();
+    SER.ok = true;
+  });
+}
+function serialClose(){
+  var p = SER.port; SER.ok = false;
+  try { if(SER.writer) SER.writer.releaseLock(); } catch(e){}
+  SER.writer = null;
+  return p ? p.close().catch(function(){}) : Promise.resolve();
+}
+function serialAuto(){         // 不用按：重新連上之前選過的出單機
+  if(!serialSupported() || SER.ok) return Promise.resolve();
+  return navigator.serial.getPorts().then(function(ps){ if(ps.length) return serialOpen(SER.port && ps.indexOf(SER.port)>=0 ? SER.port : ps[0]); }).catch(function(){ SER.ok = false; });
+}
+if(serialSupported()) navigator.serial.addEventListener('disconnect', function(e){
+  if(e.target === SER.port){ SER.ok = false; SER.writer = null; if(PW){ syncSw(); drawPending(); } }
+});
+function serialWrite(bytes){
+  return (SER.ok ? Promise.resolve() : serialAuto()).then(function(){
+    if(!SER.ok) throw new Error('出單機未連線');
+    var w = SER.writer, i = 0, CH = 512;
+    function next(){ if(i >= bytes.length) return Promise.resolve(); var part = bytes.subarray(i, i+CH); i += CH; return w.write(part).then(next); }
+    return next();
+  }).catch(function(e){
+    SER.ok = false; try { if(SER.writer) SER.writer.releaseLock(); } catch(x){} SER.writer = null;
+    if(PW){ syncSw(); drawPending(); }
+    throw e;
+  });
+}
+function escposRaster(canvas){ // 圖片轉 ESC/POS 點陣（GS v 0），分段送避免出單機緩衝爆掉
+  var W = canvas.width, H = canvas.height, bw = Math.ceil(W/8);
+  var px = canvas.getContext('2d').getImageData(0, 0, W, H).data;
+  var out = [0x1B, 0x40], BAND = 96;
+  for(var y0 = 0; y0 < H; y0 += BAND){
+    var h = Math.min(BAND, H - y0);
+    out.push(0x1D, 0x76, 0x30, 0x00, bw & 255, bw >> 8, h & 255, h >> 8);
+    for(var y = y0; y < y0 + h; y++) for(var xb = 0; xb < bw; xb++){
+      var b = 0;
+      for(var bit = 0; bit < 8; bit++){ var x = xb*8 + bit; if(x < W){ var k = (y*W + x)*4; if(px[k]*0.3 + px[k+1]*0.59 + px[k+2]*0.11 < 160) b |= (0x80 >> bit); } }
+      out.push(b);
+    }
+  }
+  out.push(0x1B, 0x64, 0x03);  // 再往前送 3 行，方便撕紙
+  return new Uint8Array(out);
+}
+function serialPrint(list){ return serialWrite(escposRaster(receiptCanvas(list))); }
+
 /* ---------- 螢幕常亮（手機當主機） ---------- */
 function keepAwake(){
   if(!('wakeLock' in navigator)) return;
@@ -397,7 +477,10 @@ function receiptHtml(o){
     + '<div class="tot"><span>合計</span><span>$'+o.total+'</span></div><div class="c" style="margin-top:4px">到店付款・謝謝光臨</div>';
   return h;
 }
-function testPrint(list){ if(MODE==='rawbt') rawbtPrint(list); else printNow(list, null); }
+function testPrint(list){
+  if(MODE==='serial') serialPrint(list).then(function(){ toast('已送出列印'); }).catch(function(e){ toast('出單失敗：'+e.message); });
+  else if(MODE==='rawbt') rawbtPrint(list); else printNow(list, null);
+}
 function printNow(list, done){
   var copies = (INFO && INFO.copies) || 1, h = '<div class="rc">';
   list.forEach(function(o){ for(var i=0;i<copies;i++) h += '<div class="copy">'+receiptHtml(o)+'</div>'; });
