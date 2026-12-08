@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#2b2118">
+<meta name="robots" content="noindex">
+<title>早安雞｜月報表</title>
+<style>
+  :root { --main:#c65911; --main2:#fce4d6; --ink:#2b2118; --mut:#8a7b6e; --line:#eadfd5; --bg:#f7f2ed; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif; color:var(--ink); background:var(--bg); }
+  button, select { font-family:inherit; cursor:pointer; }
+  .top { background:var(--ink); color:#fff; padding:12px 16px; position:sticky; top:0; z-index:3; }
+  .top h1 { font-size:18px; margin:0; }
+  .top .sub { font-size:12px; color:#cbbfb5; margin-top:2px; }
+  .bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:12px 16px 4px; }
+  .bar button, .bar select { border:1px solid var(--line); background:#fff; border-radius:18px; padding:9px 16px; font-size:16px; color:var(--ink); }
+  .bar button.on { background:var(--main); color:#fff; border-color:var(--main); }
+  .bar select { appearance:auto; padding:8px 10px; }
+  .wrap { max-width:760px; margin:0 auto; padding:0 0 40px; }
+  .kpis { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; padding:10px 16px; }
+  .kpi { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px 10px; }
+  .kpi .l { font-size:13px; color:var(--mut); }
+  .kpi .v { font-size:22px; font-weight:800; margin-top:4px; font-variant-numeric:tabular-nums; }
+  .kpi.big { grid-column:1/-1; }
+  .kpi.big .v { font-size:32px; color:var(--main); }
+  .panel { background:#fff; border:1px solid var(--line); border-radius:12px; margin:0 16px 12px; padding:14px; }
+  .panel h2 { font-size:16px; margin:0 0 10px; }
+  .split { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .split div { background:var(--bg); border-radius:10px; padding:10px; }
+  .split b { display:block; font-size:20px; margin-top:2px; font-variant-numeric:tabular-nums; }
+  .split small { color:var(--mut); }
+  .ratio { height:10px; border-radius:5px; background:#e8d9cc; overflow:hidden; margin-top:10px; display:flex; }
+  .ratio i { display:block; height:100%; background:var(--main); }
+  .days { display:flex; flex-direction:column; gap:3px; }
+  .day { display:grid; grid-template-columns:58px 1fr 78px; align-items:center; gap:8px; font-size:14px; }
+  .day .d { color:var(--mut); font-variant-numeric:tabular-nums; }
+  .day .t { height:16px; background:var(--bg); border-radius:4px; overflow:hidden; }
+  .day .t i { display:block; height:100%; background:var(--main); border-radius:4px; min-width:2px; }
+  .day .n { text-align:right; font-variant-numeric:tabular-nums; font-weight:700; }
+  .day.z .n, .day.z .d { color:#c9bdb2; font-weight:400; }
+  .day.z .t i { min-width:0; }
+  .day.wk .d { color:#b33; }
+  table { width:100%; border-collapse:collapse; font-size:15px; }
+  th { text-align:left; font-size:13px; color:var(--mut); font-weight:400; padding:4px 4px 8px; border-bottom:1px solid var(--line); }
+  td { padding:9px 4px; border-bottom:1px dashed var(--line); vertical-align:top; }
+  td.r, th.r { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  td.rk { width:28px; color:var(--mut); font-weight:700; }
+  tr.t1 td.rk, tr.t2 td.rk, tr.t3 td.rk { color:var(--main); }
+  .note { font-size:12px; color:var(--mut); padding:0 16px; line-height:1.6; }
+  .empty { text-align:center; color:var(--mut); padding:30px 10px; }
+  .login { max-width:340px; margin:80px auto; background:#fff; padding:24px; border-radius:14px; border:1px solid var(--line); }
+  .login input { width:100%; padding:12px; font-size:18px; border:1px solid var(--line); border-radius:10px; margin:12px 0; }
+  .login button { width:100%; padding:12px; font-size:16px; background:var(--main); color:#fff; border:0; border-radius:10px; }
+  .err { color:#b33; font-size:14px; min-height:1.2em; }
+  .loading { text-align:center; color:var(--mut); padding:40px; }
+  @media (max-width:420px){ .kpi .v { font-size:19px; } .kpi.big .v { font-size:28px; } }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+var BASE = "https://script.google.com/macros/s/AKfycbyqKHFdCgHrHL3bkHUS9JpVOq0qM2b4fpIz4S6YEVbTZ7F_nCnlGVVzMXzBAwFS0jQJ/exec";
+var PW = '', DATA = null, CUR = '', THIS_YM = '', LAST_YM = '', BUSY = false;
+
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function ls(k,v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v); }catch(e){ return null; } }
+function money(n){ return '$' + Number(n||0).toLocaleString('en-US'); }
+function call(fn){
+  var args=[].slice.call(arguments,1);
+  return fetch(BASE, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify({fn:fn, args:args}) })
+    .then(function(r){ if(!r.ok) throw new Error('伺服器回應 '+r.status); return r.json(); })
+    .then(function(j){ if(!j.ok) throw new Error(j.error||'發生錯誤'); return j.data; });
+}
+function ymLabel(ym){ return ym.slice(0,4) + ' 年 ' + Number(ym.slice(5,7)) + ' 月'; }
+function shiftYm(ym, n){ var y=+ym.slice(0,4), m=+ym.slice(5,7)-1+n; y+=Math.floor(m/12); m=((m%12)+12)%12; return y+'-'+('0'+(m+1)).slice(-2); }
+
+/* ---------- 登入（與後台同一組密碼） ---------- */
+function showLogin(err){
+  $('app').innerHTML = '<div class="login"><h2 style="margin:0">早安雞 月報表</h2><div style="color:var(--mut);font-size:14px">請輸入後台密碼（和出單後台同一組）</div>'
+    + '<input id="pw" type="password" autofocus><div class="err">'+esc(err||'')+'</div><button id="go">登入</button></div>';
+  var saved = ls('admin_pw'); if(saved) $('pw').value = saved;
+  $('go').onclick = function(){ login($('pw').value); };
+  $('pw').onkeydown = function(e){ if(e.key==='Enter') login($('pw').value); };
+}
+function login(pw){
+  var b = $('go'); if(b){ b.disabled = true; b.textContent = '登入中…'; }
+  call('adminMonthReport', pw, '').then(function(d){
+    PW = pw; ls('admin_pw', pw);
+    THIS_YM = d.ym; LAST_YM = shiftYm(d.ym, -1); CUR = d.ym; DATA = d;
+    draw();
+  }).catch(function(e){ showLogin(e.message); });
+}
+
+/* ---------- 讀取某個月 ---------- */
+function load(ym){
+  if(BUSY) return;
+  BUSY = true; CUR = ym; DATA = null; draw();
+  call('adminMonthReport', PW, ym).then(function(d){ DATA = d; BUSY = false; draw(); })
+    .catch(function(e){ BUSY = false; if(/密碼/.test(e.message)) return showLogin(e.message); DATA = { error: e.message }; draw(); });
+}
+
+/* ---------- 畫面 ---------- */
+function draw(){
+  var months = (DATA && DATA.months) || (draw._months || [THIS_YM]);
+  draw._months = months;
+  if(months.indexOf(CUR) < 0) months = months.concat([CUR]).sort().reverse();
+  var h = '<div class="top"><h1>' + esc((DATA && DATA.store) || draw._store || '早安雞') + '｜月報表</h1><div class="sub">只統計線上點餐（外帶＋桌邊掃碼），不含櫃台現場點的單</div></div>';
+  if(DATA && DATA.store) draw._store = DATA.store;
+  h += '<div class="wrap"><div class="bar">'
+    + '<button id="bThis" class="'+(CUR===THIS_YM?'on':'')+'">本月</button>'
+    + '<button id="bLast" class="'+(CUR===LAST_YM?'on':'')+'">上月</button>'
+    + '<select id="selYm">' + months.map(function(m){ return '<option value="'+m+'"'+(m===CUR?' selected':'')+'>'+ymLabel(m)+'</option>'; }).join('') + '</select>'
+    + '<button id="bRe" title="重新整理">↻</button></div>';
+
+  if(!DATA){ h += '<div class="loading">讀取 ' + ymLabel(CUR) + ' 資料中…</div></div>'; $('app').innerHTML = h; bind(); return; }
+  if(DATA.error){ h += '<div class="panel empty">讀取失敗：' + esc(DATA.error) + '<br><br>請按 ↻ 再試一次</div></div>'; $('app').innerHTML = h; bind(); return; }
+
+  var d = DATA;
+  h += '<div class="kpis">'
+    + '<div class="kpi big"><div class="l">' + ymLabel(d.ym) + ' 總營業額</div><div class="v">' + money(d.total) + '</div></div>'
+    + '<div class="kpi"><div class="l">總單數</div><div class="v">' + d.count + '</div></div>'
+    + '<div class="kpi"><div class="l">平均每單</div><div class="v">' + money(d.avg) + '</div></div>'
+    + '<div class="kpi"><div class="l">取消（不計）</div><div class="v">' + d.cancelled + '</div></div>'
+    + '</div>';
+
+  if(!d.count){
+    h += '<div class="panel empty">這個月還沒有線上訂單</div></div>';
+    $('app').innerHTML = h; bind(); return;
+  }
+
+  var pct = d.total ? Math.round(d.takeout.total * 100 / d.total) : 0;
+  h += '<div class="panel"><h2>外帶 / 內用</h2><div class="split">'
+    + '<div><small>外帶</small><b>' + money(d.takeout.total) + '</b><small>' + d.takeout.count + ' 單・' + pct + '%</small></div>'
+    + '<div><small>內用</small><b>' + money(d.dine.total) + '</b><small>' + d.dine.count + ' 單・' + (d.total ? 100 - pct : 0) + '%</small></div>'
+    + '</div><div class="ratio"><i style="width:' + pct + '%"></i></div></div>';
+
+  // 每天營業額（本月只顯示到今天）
+  var today = new Date(), lastDay = d.days.length;
+  var tYm = today.getFullYear() + '-' + ('0'+(today.getMonth()+1)).slice(-2);
+  if(d.ym === tYm) lastDay = today.getDate();
+  var max = 0, best = null;
+  d.days.forEach(function(x){ if(x.total > max){ max = x.total; best = x; } });
+  var y = +d.ym.slice(0,4), m = +d.ym.slice(5,7);
+  h += '<div class="panel"><h2>每天營業額' + (best ? '<span style="font-weight:400;font-size:13px;color:var(--mut)">　最高：' + m + '/' + best.d + ' ' + money(best.total) + '</span>' : '') + '</h2><div class="days">';
+  for(var i = 0; i < lastDay; i++){
+    var x = d.days[i], wd = new Date(y, m-1, x.d).getDay();
+    var w = max ? Math.round(x.total * 100 / max) : 0;
+    h += '<div class="day' + (x.total ? '' : ' z') + (wd===0||wd===6 ? ' wk' : '') + '"><span class="d">' + m + '/' + x.d + ' ' + '日一二三四五六'[wd] + '</span>'
+      + '<span class="t"><i style="width:' + w + '%"></i></span><span class="n">' + (x.total ? money(x.total) : '－') + '</span></div>';
+  }
+  h += '</div></div>';
+
+  // 熱賣前 10
+  h += '<div class="panel"><h2>熱賣品項 前 10 名</h2><table><tr><th></th><th>品項</th><th class="r">數量</th><th class="r">金額</th></tr>';
+  d.top.forEach(function(t, i){
+    h += '<tr class="t' + (i+1) + '"><td class="rk">' + (i+1) + '</td><td>' + esc(t.name) + '</td><td class="r">' + t.qty + '</td><td class="r">' + money(t.total) + '</td></tr>';
+  });
+  h += '</table></div>';
+  h += '<div class="note">・營業額以訂單總額計算，已取消的單不算。<br>・品項金額含加購（加蛋、加起司等）。<br>・本頁只能查看，不會影響出單或修改任何訂單。</div></div>';
+  $('app').innerHTML = h; bind();
+}
+function bind(){
+  $('bThis').onclick = function(){ load(THIS_YM); };
+  $('bLast').onclick = function(){ load(LAST_YM); };
+  $('selYm').onchange = function(){ load(this.value); };
+  $('bRe').onclick = function(){ load(CUR); };
+}
+
+var saved = ls('admin_pw');
+if(saved){ $('app').innerHTML = '<div class="loading">登入中…</div>'; login(saved); } else showLogin('');
+</script>
+</body>
+</html>
