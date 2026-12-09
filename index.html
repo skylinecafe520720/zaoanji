@@ -53,6 +53,18 @@
   .pend button:disabled { background:#cbbfb5; }
   select.tb { appearance:auto; }
   @media (max-width:600px){ .top h1 { width:100%; } .grid { grid-template-columns:1fr; padding:0 10px 30px; } .tabs,.stat{ padding-left:10px; padding-right:10px; } }
+  .stbar { margin:10px 16px 0; padding:10px; border-radius:12px; background:#fff; border:2px solid var(--line); display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .stbar .lb { font-weight:800; font-size:15px; margin-right:4px; }
+  .stbar button { flex:1 1 0; min-width:120px; font-size:16px; font-weight:700; padding:12px 8px; border-radius:10px; border:2px solid var(--line); background:#fff; color:var(--ink); }
+  .stbar button.on.open { background:#2f8f46; border-color:#2f8f46; color:#fff; }
+  .stbar button.on.busy { background:#e08a1e; border-color:#e08a1e; color:#fff; }
+  .stbar button.on.holiday { background:#c62828; border-color:#c62828; color:#fff; }
+  .stbar button.on.closed { background:#4a3c30; border-color:#4a3c30; color:#fff; }
+  .stbar.s-busy { background:#fff1dc; border-color:#f0a040; }
+  .stbar.s-holiday { background:#fde8e8; border-color:#e57373; }
+  .stbar.s-closed { background:#ece8e4; border-color:#a89a8f; }
+  .stbar .hint { width:100%; font-size:13px; color:var(--mut); }
+  @media (max-width:600px){ .stbar { margin:10px 10px 0; } .stbar .lb { width:100%; } .stbar button { min-width:calc(50% - 4px); } }
   .toast { position:fixed; right:16px; bottom:16px; background:var(--ink); color:#fff; padding:10px 14px; border-radius:10px; font-size:14px; display:none; z-index:9; }
 
   /* ---------- 列印 ---------- */
@@ -139,7 +151,6 @@ function login(){
 /* ---------- 畫面 ---------- */
 function drawShell(){
   $('app').innerHTML = '<div class="top"><h1>'+esc(INFO.store)+'｜後台</h1>'
-    + '<span class="sw" id="swOpen"><i></i><span>線上接單</span></span>'
     + '<span class="sw" id="swAuto"><i></i><span>本機負責出單</span></span>'
     + '<span class="sw" id="swSound"><i></i><span>語音播報</span></span>'
     + '<span class="sw" id="swRemind"><i></i><span>未出單提醒</span></span>'
@@ -150,11 +161,8 @@ function drawShell(){
     + '<span class="sw" id="swRawAuto"><i></i><span>免點自動送出</span></span>'
     + '<select class="tb" id="selFont"><option value="0.85">出單字體：小</option><option value="1">出單字體：標準</option><option value="1.2">出單字體：大</option><option value="1.4">出單字體：特大</option></select>'
     + '<button class="tb" id="bTest">測試列印</button><button class="tb" id="bView">桌號 QR</button></div>'
-    + '<div id="pend"></div><div class="stat" id="stat"></div><div id="body"></div>';
-  $('swOpen').onclick = function(){
-    var v = !INFO.open; this.style.opacity=.5;
-    call('adminSetOpen', PW, v).then(function(r){ INFO.open=r; syncSw(); toast(r?'已開放線上接單':'已暫停線上接單'); });
-  };
+    + '<div class="stbar" id="stbar"></div><div id="pend"></div><div class="stat" id="stat"></div><div id="body"></div>';
+  drawState();
   $('swAuto').onclick = function(){ AUTO=!AUTO; ls('auto_print', AUTO?'1':'0'); syncSw(); if(AUTO) enqueueUnprinted(); };
   $('swSound').onclick = function(){ VOICE=!VOICE; ls('voice', VOICE?'1':'0'); syncSw(); if(VOICE) say('語音播報已開啟'); };
   $('swRemind').onclick = function(){ REMIND=!REMIND; ls('remind', REMIND?'1':'0'); LAST_REMIND=Date.now(); syncSw(); say(REMIND ? '未出單提醒已開啟，'+secText(REMIND_SEC)+'提醒一次' : '未出單提醒已關閉'); };
@@ -173,9 +181,29 @@ function drawShell(){
   $('bView').onclick = function(){ VIEW = VIEW==='orders'?'qr':'orders'; this.textContent = VIEW==='qr'?'回訂單':'桌號 QR'; drawBody(); };
   syncSw(); drawBody();
 }
+/* ---------- 營業狀態（4 種，手動切換） ---------- */
+var STATE_LIST = [['open','🟢 營業中'],['busy','⏳ 塞車暫停'],['holiday','🔴 今日店休'],['closed','🌙 已打烊']];
+var STATE_HINT = { open:'客人可以正常線上點餐', busy:'客人看到「目前訂單較多，暫停線上點餐」，不能下單。忙完記得按「營業中」',
+  holiday:'客人看到「今日店休，明天見」，不能下單。明天記得按「營業中」', closed:'客人看到「今日已打烊」，不能下單。明天開店記得按「營業中」' };
+function drawState(busyKey){
+  var st = INFO.status || (INFO.open ? 'open' : 'busy'), el = $('stbar'); if(!el) return;
+  el.className = 'stbar s-' + st;
+  el.innerHTML = '<span class="lb">營業狀態</span>' + STATE_LIST.map(function(x){
+      return '<button data-st="'+x[0]+'" class="'+x[0]+(x[0]===st?' on':'')+'"'+(busyKey?' disabled':'')+'>'+(busyKey===x[0]?'切換中…':x[1])+'</button>';
+    }).join('') + '<div class="hint">目前：'+esc(STATE_HINT[st])+'</div>';
+  el.querySelectorAll('button').forEach(function(b){ b.onclick = function(){ setState(b.dataset.st); }; });
+}
+function setState(st){
+  var cur = INFO.status || (INFO.open ? 'open' : 'busy'); if(st === cur) return;
+  drawState(st);
+  call('adminSetState', PW, st).then(function(r){
+    INFO.status = r; INFO.open = (r === 'open'); drawState();
+    var name = STATE_LIST.filter(function(x){ return x[0]===r; })[0][1].replace(/^\S+\s/,'');
+    toast('已切換為「' + name + '」'); say('營業狀態，' + name);
+  }).catch(function(e){ drawState(); toast('切換失敗：' + e.message); });
+}
+
 function syncSw(){
-  $('swOpen').style.opacity=1;
-  $('swOpen').classList.toggle('on', !!INFO.open);
   $('swAuto').classList.toggle('on', AUTO);
   $('swSound').classList.toggle('on', VOICE);
   $('swRemind').classList.toggle('on', REMIND);
