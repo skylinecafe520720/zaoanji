@@ -266,8 +266,8 @@ function drawBody(){
   if(!list.length) h += '<div class="empty">目前沒有訂單</div>';
   list.forEach(function(o){
     var cls = o.status==='新單'?'new':(['完成','已取餐','取消'].indexOf(o.status)>=0?'done':'');
-    h += '<div class="card '+cls+'"><div class="hd"><span class="no">#'+esc(o.no)+'</span><span class="ty">'+(o.type==='內用'?'內用 '+esc(o.table)+' 桌':'外帶 '+esc(o.pickup))+'</span></div>'
-      + '<div class="meta">'+esc(o.time.slice(11,16))+(o.name?'　'+esc(o.name):'')+(o.phone?'　'+esc(o.phone):'')+'　<span class="pill '+(o.printed?'p':'np')+'">'+(o.printed?'已列印':'未列印')+'</span></div><ul>';
+    h += '<div class="card '+cls+'"><div class="hd"><span class="no">#'+esc(o.no)+'</span><span class="ty">'+(isCounter(o)?esc(typeTag(o)):o.type==='內用'?'內用 '+esc(o.table)+' 桌':'外帶 '+esc(o.pickup))+'</span></div>'
+      + '<div class="meta">'+esc(o.time.slice(11,16))+(o.name&&!isCounter(o)?'　'+esc(o.name):'')+(o.phone?'　'+esc(o.phone):'')+'　<span class="pill '+(o.printed?'p':'np')+'">'+(o.printed?'已列印':'未列印')+'</span></div><ul>';
     o.detail.forEach(function(d){
       h += '<li><b>'+d.qty+'×</b> '+esc(d.label)+(d.extras.length?'<small>'+esc(d.extras.join(' / '))+'</small>':'')+(d.note?'<small style="color:#b33">備註：'+esc(d.note)+'</small>':'')+'</li>';
     });
@@ -329,7 +329,10 @@ function say(text){
 var ZH_DIGIT = '零一二三四五六七八九';
 function noSpeech(no){ return String(no).replace(/\d/g, function(d){ return ZH_DIGIT[d]; }) + '號'; }
 function timeSpeech(t){ var m = /^(\d{1,2}):(\d{2})$/.exec(t||''); if(!m) return ''; var h=Number(m[1]), mi=Number(m[2]); return h+'點'+(mi ? mi+'分' : ''); }
+function isCounter(o){ return o.pickup==='櫃台' || o.name==='櫃台'; }
+function typeTag(o){ return (isCounter(o)?'櫃台・':'') + (o.type==='內用' ? '內用'+(o.table?'　第 '+o.table+' 桌':'') : '外帶'); }
 function orderSpeech(o){
+  if(isCounter(o)) return '櫃台單，' + noSpeech(o.no) + '，' + (o.type==='內用' ? '內用' + (o.table ? '，'+o.table+'桌' : '') : '外帶');
   if(o.type==='內用') return '新訂單，' + noSpeech(o.no) + '，內用，' + o.table + '桌';
   var t = timeSpeech(o.pickup);
   return '新訂單，' + noSpeech(o.no) + '，外帶，' + (t ? t+'取餐' : '盡快取餐');
@@ -393,7 +396,7 @@ function drawPending(){
   var list = ORDERS.filter(needPrint).slice().reverse();
   if(serialDown){ el.innerHTML = '<div class="pend" style="border-color:#b33;background:#fde2e2"><b style="color:#b33">出單機未連線</b><button id="bConn2">連接出單機</button>' + (list.length ? '<span>待出單 '+list.length+' 張，連線後會自動補印</span>' : '') + '</div>'; $('bConn2').onclick = serialConnect; return; }
   el.innerHTML = list.length ? '<div class="pend"><b>待出單 '+list.length+' 張</b>' + list.map(function(o){
-    return '<button data-pp="'+o.row+'">🖨 #'+esc(o.no)+'　'+(o.type==='內用'?esc(o.table)+'桌':'外帶')+'　$'+o.total+'</button>'; }).join('') + '</div>' : '';
+    return '<button data-pp="'+o.row+'">🖨 #'+esc(o.no)+'　'+esc(typeTag(o))+'　$'+o.total+'</button>'; }).join('') + '</div>' : '';
   el.querySelectorAll('[data-pp]').forEach(function(b){ b.onclick=function(){
     var o=ORDERS.find(function(x){return x.row===Number(b.dataset.pp);}); if(o){ b.disabled=true; printOrder(o); }
   }; });
@@ -418,10 +421,10 @@ function receiptCanvas(list){
   list.forEach(function(o){ for(var k=0;k<copies;k++){
     text(INFO.store, 22, true, 'c'); if(INFO.phone) text(INFO.phone, 18, false, 'c'); hr();
     text('單號', 18, false, 'c'); text('#'+o.no, 46, true, 'c');
-    var tag = o.type==='內用' ? '內用　第 '+o.table+' 桌' : '外帶';
+    var tag = typeTag(o);
     font(28,true); var tw=g.measureText(tag).width, bh=Math.round(40*S*PSCALE), bx=(W-tw)/2-10*S;
     g.lineWidth=3*S; g.strokeRect(bx, y, tw+20*S, bh); g.fillText(tag, (W-tw)/2, y+5*S); y+=bh+Math.round(8*S);
-    if(o.type!=='內用'){ text('取餐：'+(o.pickup||'盡快'), 24, true); text('姓名：'+o.name, 20); text('電話：'+o.phone, 20); }
+    if(o.type!=='內用' && !isCounter(o)){ text('取餐：'+(o.pickup||'盡快'), 24, true); text('姓名：'+o.name, 20); text('電話：'+o.phone, 20); }
     text('下單：'+o.time, 18); hr();
     o.detail.forEach(function(d){
       var lh=font(22,true), qw=Math.round(44*S*PSCALE), mw=Math.round(70*S*PSCALE), sub='$'+d.sub;
@@ -432,7 +435,7 @@ function receiptCanvas(list){
       y+=Math.round(4*S);
     });
     hr(); if(o.note){ text('整單備註：'+o.note, 21, true); hr(); }
-    lr('合計', '$'+o.total, 28, true); text('到店付款・謝謝光臨', 18, false, 'c');
+    lr('合計', '$'+o.total, 28, true); text(isCounter(o)?'已付款・謝謝光臨':'到店付款・謝謝光臨', 18, false, 'c');
     y += Math.round(70*S);                       // 手撕留白，撕紙時不會撕到字
     if(k<copies-1 || list.length>1){ hr(); y+=Math.round(20*S); }
   }});
@@ -516,15 +519,15 @@ document.addEventListener('visibilitychange', function(){ if(document.visibility
 function receiptHtml(o){
   var h = '<div class="c store">'+esc(INFO.store)+'</div><div class="c">'+esc(INFO.phone||'')+'</div><hr>'
     + '<div class="c">單號</div><div class="c big">#'+esc(o.no)+'</div>'
-    + '<div class="c"><span class="ty">'+(o.type==='內用'?'內用　第 '+esc(o.table)+' 桌':'外帶')+'</span></div>';
-  if(o.type!=='內用') h += '<div>取餐：<b>'+esc(o.pickup||'盡快')+'</b></div><div>姓名：'+esc(o.name)+'</div><div>電話：'+esc(o.phone)+'</div>';
+    + '<div class="c"><span class="ty">'+esc(typeTag(o))+'</span></div>';
+  if(o.type!=='內用' && !isCounter(o)) h += '<div>取餐：<b>'+esc(o.pickup||'盡快')+'</b></div><div>姓名：'+esc(o.name)+'</div><div>電話：'+esc(o.phone)+'</div>';
   h += '<div>下單：'+esc(o.time)+'</div><hr><table>';
   o.detail.forEach(function(d){
     h += '<tr><td class="q">'+d.qty+'×</td><td>'+esc(d.label)+(d.extras.length?'<div class="ex">'+esc(d.extras.join(' / '))+'</div>':'')
        + (d.note?'<div class="note">※'+esc(d.note)+'</div>':'')+'</td><td class="m">$'+d.sub+'</td></tr>';
   });
   h += '</table><hr>' + (o.note?'<div class="note">整單備註：'+esc(o.note)+'</div><hr>':'')
-    + '<div class="tot"><span>合計</span><span>$'+o.total+'</span></div><div class="c" style="margin-top:4px">到店付款・謝謝光臨</div>';
+    + '<div class="tot"><span>合計</span><span>$'+o.total+'</span></div><div class="c" style="margin-top:4px">'+(isCounter(o)?'已付款':'到店付款')+'・謝謝光臨</div>';
   return h;
 }
 function testPrint(list){
