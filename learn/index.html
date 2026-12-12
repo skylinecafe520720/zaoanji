@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#2b2118">
+<meta name="robots" content="noindex">
+<title>早安雞｜語音測試與學習</title>
+<style>
+  :root { --main:#c65911; --ink:#2b2118; --mut:#8a7b6e; --line:#eadfd5; --bg:#f7f2ed; --ok:#2f8f46; --bad:#c62828; --blue:#3b5b8a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif; color:var(--ink); background:var(--bg); padding-bottom:40px; }
+  button, input { font-family:inherit; }
+  button { cursor:pointer; }
+  .top { background:var(--ink); color:#fff; padding:10px 14px; position:sticky; top:0; z-index:5; }
+  .top h1 { font-size:17px; margin:0 0 8px; }
+  .tabs { display:flex; gap:6px; }
+  .tabs button { flex:1; padding:9px 4px; border-radius:10px; border:0; background:#4a3d33; color:#ddd; font-size:15px; font-weight:700; }
+  .tabs button.on { background:var(--main); color:#fff; }
+  .wrap { max-width:720px; margin:0 auto; padding:12px; }
+  .note { font-size:13px; color:var(--mut); line-height:1.6; margin:4px 2px 10px; }
+  .mic { width:100%; padding:22px; font-size:22px; font-weight:800; border:0; border-radius:16px; background:var(--ok); color:#fff; }
+  .mic.rec { background:var(--bad); }
+  .typer { display:flex; gap:8px; margin-top:10px; }
+  .typer input { flex:1; font-size:17px; padding:11px; border:2px solid var(--line); border-radius:10px; min-width:0; }
+  .typer button { padding:10px 16px; border-radius:10px; border:0; background:var(--ink); color:#fff; font-size:16px; font-weight:700; }
+  .card { margin-top:12px; background:#fff; border:1px solid var(--line); border-radius:14px; padding:12px 14px; }
+  .heard { font-size:15px; color:var(--mut); }
+  .heard b { color:var(--ink); font-size:18px; }
+  .res { margin-top:8px; }
+  .ri { padding:8px 0; border-bottom:1px dashed var(--line); font-size:18px; font-weight:800; }
+  .ri:last-child { border-bottom:0; }
+  .ri small { display:block; font-size:14px; font-weight:400; color:#5a4d42; margin-top:2px; }
+  .unk { margin-top:8px; padding:8px 10px; background:#fde8e8; color:var(--bad); border-radius:10px; font-size:14px; }
+  .meta { margin-top:6px; font-size:14px; color:var(--blue); }
+  .btns { display:flex; gap:8px; margin-top:12px; }
+  .btns button { flex:1; padding:13px 6px; border-radius:12px; border:0; font-size:17px; font-weight:800; color:#fff; }
+  .bok { background:var(--ok); } .bteach { background:var(--main); } .bgray { background:#8a7b6e; } .bbad { background:var(--bad); }
+  .al { display:grid; grid-template-columns:1fr auto; gap:6px; align-items:center; padding:10px 0; border-bottom:1px dashed var(--line); }
+  .al:last-child { border-bottom:0; }
+  .al .s { font-size:18px; font-weight:800; }
+  .al .m { font-size:15px; color:var(--main); font-weight:700; }
+  .al .n { font-size:12px; color:var(--mut); }
+  .al.off .s, .al.off .m { color:#bbb; text-decoration:line-through; }
+  .al .ops { display:flex; gap:6px; }
+  .al .ops button, .sm { padding:8px 10px; border-radius:9px; border:2px solid var(--line); background:#fff; font-size:14px; font-weight:700; color:var(--ink); }
+  .al .ops .on { border-color:var(--ok); color:var(--ok); }
+  .al .ops .del2 { border-color:var(--bad); background:var(--bad); color:#fff; }
+  .lg { padding:10px 0; border-bottom:1px dashed var(--line); font-size:14px; }
+  .lg:last-child { border-bottom:0; }
+  .lg .t { color:var(--mut); font-size:12px; }
+  .lg .x { font-size:17px; font-weight:800; margin:3px 0; }
+  .lg .f { white-space:pre-line; color:#5a4d42; }
+  .empty { padding:20px; text-align:center; color:var(--mut); }
+  .mask { position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; align-items:flex-end; justify-content:center; z-index:9; }
+  .mask.show { display:flex; }
+  .sheet { background:#fff; width:100%; max-width:720px; border-radius:18px 18px 0 0; padding:16px 16px 24px; max-height:90vh; overflow:auto; }
+  .sheet h3 { margin:0 0 4px; font-size:20px; }
+  .sec { margin-top:12px; }
+  .sec .t { font-size:14px; color:var(--mut); margin-bottom:6px; }
+  .fld { width:100%; font-size:17px; padding:11px; border:2px solid var(--line); border-radius:10px; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; }
+  .chip { padding:9px 13px; border-radius:10px; border:2px solid var(--line); background:#fff; font-size:16px; color:var(--ink); }
+  .chip.on { border-color:var(--main); background:#fce4d6; color:var(--main); font-weight:700; }
+  .pick { max-height:220px; overflow:auto; border:1px solid var(--line); border-radius:10px; margin-top:6px; }
+  .pick button { display:block; width:100%; text-align:left; padding:10px 12px; border:0; border-bottom:1px solid #f3ece5; background:#fff; font-size:16px; color:var(--ink); }
+  .pick button small { color:var(--mut); margin-left:6px; }
+  .pick button.on { background:#fce4d6; font-weight:800; color:var(--main); }
+  .preview { margin-top:12px; padding:10px 12px; background:#faf6f2; border-radius:10px; font-size:16px; }
+  .preview b { color:var(--main); }
+  .login { max-width:340px; margin:80px auto; background:#fff; padding:24px; border-radius:14px; border:1px solid var(--line); }
+  .login input { width:100%; padding:12px; font-size:18px; border:1px solid var(--line); border-radius:10px; margin:12px 0; }
+  .login button { width:100%; padding:14px; font-size:18px; font-weight:800; background:var(--main); color:#fff; border:0; border-radius:12px; }
+  .err { color:var(--bad); font-size:14px; min-height:1.2em; }
+  .toast { position:fixed; left:50%; transform:translateX(-50%); bottom:30px; background:var(--ink); color:#fff; padding:10px 16px; border-radius:10px; font-size:15px; display:none; z-index:10; max-width:90%; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="mask" id="mTeach"><div class="sheet" id="teach"></div></div>
+<div class="toast" id="toast"></div>
+<script>
+var BASE = "https://script.google.com/macros/s/AKfycbyqKHFdCgHrHL3bkHUS9JpVOq0qM2b4fpIz4S6YEVbTZ7F_nCnlGVVzMXzBAwFS0jQJ/exec";
+var PW = '', MENU = null, BYID = {}, ITEMS = [], ALIASES = [], LOGS = [];
+var TAB = 'test', TEXT = '', RES = null, BUSY = false, ERR = '';
+var SR = window.SpeechRecognition || window.webkitSpeechRecognition, REC = null, LISTEN = false;
+var T = null, DEL_ROW = 0;   // T：教學視窗的暫存
+
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function ls(k,v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v); }catch(e){ return null; } }
+function toast(t){ var el=$('toast'); el.textContent=t; el.style.display='block'; clearTimeout(toast._t); toast._t=setTimeout(function(){ el.style.display='none'; }, 3000); }
+function call(fn){
+  var args=[].slice.call(arguments,1);
+  return fetch(BASE, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify({fn:fn, args:args}) })
+    .then(function(r){ if(!r.ok) throw new Error('伺服器回應 '+r.status); return r.json(); })
+    .then(function(j){ if(!j.ok) throw new Error(j.error||'發生錯誤'); return j.data; });
+}
+function optTitle(g){ var s=g.join(','); if(/糖/.test(s)) return '糖度'; if(/冰|熱|溫/.test(s)) return '溫度'; return '口味'; }
+
+/* ---------- 登入 ---------- */
+function showLogin(err){
+  $('app').innerHTML = '<div class="login"><h2 style="margin:0">語音測試與學習</h2><div style="color:var(--mut);font-size:14px">請輸入後台密碼（和出單後台同一組）</div>'
+    + '<input id="pw" type="password"><div class="err">'+esc(err||'')+'</div><button id="go">登入</button></div>';
+  var saved = ls('admin_pw'); if(saved) $('pw').value = saved;
+  $('go').onclick = function(){ login($('pw').value); };
+  $('pw').onkeydown = function(e){ if(e.key==='Enter') login($('pw').value); };
+}
+function login(pw){
+  var b=$('go'); if(b){ b.disabled=true; b.textContent='登入中…'; }
+  call('learnInit', pw).then(function(m){
+    PW = pw; ls('admin_pw', pw); MENU = m; ALIASES = m.aliases || []; LOGS = m.logs || [];
+    BYID = {}; ITEMS = [];
+    m.cats.forEach(function(c){ c.items.forEach(function(it){ it.cat = it.cat || c.name; BYID[it.id] = it; ITEMS.push(it); }); });
+    draw();
+  }).catch(function(e){ showLogin(e.message); });
+}
+
+/* ---------- 畫面 ---------- */
+function extrasOf(x){ var it=BYID[x.id]; return [it && it.specs.length>1 ? x.spec : ''].concat(x.optList||[], (x.addons||[]).map(function(a){return '＋'+a;})).filter(Boolean); }
+function draw(){
+  var h = '<div class="top"><h1>🎙 語音測試與學習　<span style="font-size:13px;font-weight:400;opacity:.8">只測試，不會下單、不會印單</span></h1><div class="tabs">'
+    + [['test','測試'],['alias','學習表（'+ALIASES.length+'）'],['log','櫃台記錄']].map(function(t){ return '<button data-tab="'+t[0]+'" class="'+(TAB===t[0]?'on':'')+'">'+t[1]+'</button>'; }).join('')
+    + '</div></div><div class="wrap">';
+  if(TAB==='test') h += drawTest(); else if(TAB==='alias') h += drawAlias(); else h += drawLog();
+  $('app').innerHTML = h + '</div>';
+  if(TAB==='test'){ var inp=$('txt'); inp.value=TEXT; inp.onkeydown=function(e){ if(e.key==='Enter') runTest(inp.value); }; }
+}
+function drawTest(){
+  var h = '<div class="note">像在櫃台一樣說一句點餐（例如「起司蛋餅一個 大冰豆一杯」），看 AI 聽成什麼。錯了就按「教它」，存進學習表後會自動再測一次。</div>';
+  if(MENU && !MENU.aiReady) h += '<div class="unk">AI 金鑰還沒設定，無法測試。</div>';
+  h += '<button class="mic '+(LISTEN?'rec':'')+'" data-a="mic">'+(LISTEN?'● 正在聽…（說完會自動停）':'🎤 按一下開始說')+'</button>';
+  h += '<div class="typer"><input id="txt" placeholder="或直接打字，例如：漢堡蛋一個"><button data-a="type">辨識</button></div>';
+  if(BUSY) h += '<div class="card"><div class="heard">聽到：<b>'+esc(TEXT)+'</b></div><div class="meta">AI 辨識中…</div></div>';
+  else if(ERR) h += '<div class="card"><div class="unk">'+esc(ERR)+'</div></div>';
+  else if(RES){
+    h += '<div class="card"><div class="heard">聽到：<b>'+esc(TEXT)+'</b></div><div class="res">';
+    if(!RES.items.length) h += '<div class="empty">AI 沒有對到任何品項</div>';
+    RES.items.forEach(function(x){ var ex=extrasOf(x); h += '<div class="ri">'+esc(x.name)+' × '+x.qty+(ex.length||x.note?'<small>'+esc(ex.join('　'))+(x.note?'　備註：'+esc(x.note):'')+'</small>':'')+'</div>'; });
+    h += '</div>';
+    if(RES.type || RES.table) h += '<div class="meta">'+esc(RES.type)+(RES.table?'　'+esc(RES.table)+' 桌':'')+'</div>';
+    if(RES.unknown && RES.unknown.length) h += '<div class="unk">對不上：'+esc(RES.unknown.join('、'))+'</div>';
+    var used = ALIASES.filter(function(a){ return a.on && a.say && TEXT.indexOf(a.say)>=0; });
+    if(used.length) h += '<div class="meta">📘 有用到學習表：'+used.map(function(a){ return esc(a.say)+' → '+esc(a.mean); }).join('、')+'</div>';
+    h += '<div class="btns"><button class="bok" data-a="right">✅ 正確</button><button class="bteach" data-a="teach">✏️ 不對，教它</button></div></div>';
+  }
+  return h;
+}
+function drawAlias(){
+  var h = '<div class="note">這裡的講法會優先套用到櫃台語音點餐。關掉＝暫時不用；修改後立即生效。</div>';
+  h += '<button class="mic" style="padding:14px;font-size:18px;background:var(--main)" data-a="new">＋ 新增一筆講法</button><div class="card">';
+  if(!ALIASES.length) h += '<div class="empty">學習表還是空的</div>';
+  ALIASES.forEach(function(a){
+    h += '<div class="al '+(a.on?'':'off')+'"><div><div class="s">'+esc(a.say)+'</div><div class="m">→ '+esc(a.mean)+'</div>'+(a.note?'<div class="n">'+esc(a.note)+'</div>':'')+'</div>'
+      + '<div class="ops"><button class="'+(a.on?'on':'')+'" data-a="toggle" data-row="'+a.row+'">'+(a.on?'啟用中':'已關閉')+'</button>'
+      + '<button data-a="edit" data-row="'+a.row+'">改</button>'
+      + '<button class="'+(DEL_ROW===a.row?'del2':'')+'" data-a="del" data-row="'+a.row+'">'+(DEL_ROW===a.row?'確定刪？':'刪')+'</button></div></div>';
+  });
+  return h + '</div>';
+}
+function drawLog(){
+  var h = '<div class="note">最近 30 筆櫃台語音點餐。覺得 AI 判斷錯的，按「拿來測試」就會帶到測試頁。</div><div class="card">';
+  if(!LOGS.length) h += '<div class="empty">還沒有櫃台語音記錄</div>';
+  LOGS.forEach(function(l, i){
+    h += '<div class="lg"><div class="t">'+esc(l.time)+(l.no?'　#'+esc(l.no):'')+'</div><div class="x">「'+esc(l.text)+'」</div>'
+      + '<div class="f">送出：'+esc(l.final||'—')+'</div><div style="margin-top:6px"><button class="sm" data-a="uselog" data-i="'+i+'">拿來測試 →</button></div></div>';
+  });
+  return h + '</div>';
+}
+
+/* ---------- 測試 ---------- */
+function runTest(text){
+  text = String(text||'').trim(); if(!text || BUSY) return;
+  TEXT = text; BUSY = true; ERR = ''; RES = null; TAB = 'test'; draw();
+  call('counterParse', PW, [], text).then(function(r){ RES = r; }).catch(function(e){ ERR = e.message; })
+    .then(function(){ BUSY = false; draw(); });
+}
+function mic(){
+  if(!SR){ toast('這個瀏覽器不支援語音辨識，請用打字或 Chrome'); return; }
+  if(LISTEN){ try{ REC.stop(); }catch(e){} return; }
+  REC = new SR(); REC.lang = 'zh-TW'; REC.continuous = false; REC.interimResults = true;
+  var got = '';
+  REC.onresult = function(ev){ var t=''; for(var i=0;i<ev.results.length;i++) t += ev.results[i][0].transcript; got = t; var inp=$('txt'); if(inp) inp.value = t; };
+  REC.onerror = function(ev){ if(ev.error==='not-allowed') toast('沒有麥克風權限，請在瀏覽器允許使用麥克風'); };
+  REC.onend = function(){ LISTEN = false; if(got) runTest(got); else draw(); };
+  LISTEN = true; draw(); try{ REC.start(); }catch(e){ LISTEN=false; draw(); }
+}
+
+/* ---------- 教它（新增／修改講法） ---------- */
+function guessSay(text){   // 去掉數量詞，當作預設的「店員說的」
+  return String(text||'').replace(/[，,。\s]+/g,' ').trim().split(' ')[0]
+    .replace(/(內用|外帶)/g,'').replace(/[一二兩三四五六七八九十\d]+(個|份|杯|顆|片|盒|碗|桌)$/,'').trim();
+}
+function meanOf(t){
+  if(t.free) return t.mean.trim();
+  var it = BYID[t.id]; if(!it) return '';
+  var s = it.name;
+  var parts = [];
+  if(it.specs.length>1 && t.spec) parts.push(t.spec);
+  t.opts.forEach(function(o){ if(o) parts.push(o); });
+  if(parts.length) s += '／' + parts.join('／');
+  t.addons.forEach(function(a){ s += '＋' + a; });
+  return s;
+}
+function openTeach(a){
+  T = { row: a.row||0, say: a.say||'', mean: a.mean||'', free: !!a.mean, id: 0, spec:'', opts:[], addons:[], q:'', on: a.on!==false, note: a.note };
+  drawTeach(); $('mTeach').classList.add('show');
+}
+function drawTeach(){
+  var it = BYID[T.id];
+  var h = '<h3>'+(T.row?'修改講法':'教 AI 一個講法')+'</h3>';
+  h += '<div class="sec"><div class="t">① 店員說的（只填那個詞，例如「漢堡蛋」，不用數量）</div><input class="fld" id="tSay" value="'+esc(T.say)+'"></div>';
+  h += '<div class="sec"><div class="t">② 代表什麼　<button class="sm" data-a="mode">'+(T.free?'改用菜單選':'改用自己打字')+'</button></div>';
+  if(T.free){
+    h += '<input class="fld" id="tMean" value="'+esc(T.mean)+'" placeholder="例如：豆漿／大／冰、絞肉漢堡＋加蛋">';
+  } else {
+    h += '<input class="fld" id="tQ" value="'+esc(T.q)+'" placeholder="🔍 搜尋品項，例如：蛋餅、豆漿">';
+    var q = T.q.trim(), list = ITEMS.filter(function(x){ return !q || x.name.indexOf(q)>=0 || String(x.cat).indexOf(q)>=0; });
+    h += '<div class="pick">'+list.slice(0,60).map(function(x){ return '<button data-a="item" data-id="'+x.id+'" class="'+(T.id===x.id?'on':'')+'">'+esc(x.name)+'<small>'+esc(x.cat)+'</small></button>'; }).join('')+(list.length?'':'<div class="empty">找不到</div>')+'</div>';
+    if(it){
+      if(it.specs.length>1) h += '<div class="sec"><div class="t">規格</div><div class="chips">'+it.specs.map(function(s){ return '<button class="chip '+(T.spec===s.name?'on':'')+'" data-a="spec" data-v="'+esc(s.name)+'">'+esc(s.name)+'</button>'; }).join('')+'</div></div>';
+      it.optGroups.forEach(function(g,gi){ h += '<div class="sec"><div class="t">'+optTitle(g)+'</div><div class="chips">'+g.map(function(o){ return '<button class="chip '+(T.opts[gi]===o?'on':'')+'" data-a="opt" data-g="'+gi+'" data-v="'+esc(o)+'">'+esc(o)+'</button>'; }).join('')+'</div></div>'; });
+      if(it.addons.length) h += '<div class="sec"><div class="t">加購（可複選）</div><div class="chips">'+it.addons.map(function(a){ return '<button class="chip '+(T.addons.indexOf(a.name)>=0?'on':'')+'" data-a="add" data-v="'+esc(a.name)+'">'+esc(a.name)+'</button>'; }).join('')+'</div></div>';
+    }
+  }
+  h += '</div><div class="preview" id="tPrev"></div>';
+  h += '<div class="btns"><button class="bgray" data-a="close">取消</button><button class="bteach" data-a="save">💾 存進學習表</button></div>';
+  $('teach').innerHTML = h; updPrev();
+  var q=$('tQ'); if(q){ q.oninput=function(){ T.q=q.value; var p=q.selectionStart; drawTeach(); var n=$('tQ'); n.focus(); n.setSelectionRange(p,p); }; }
+  var m=$('tMean'); if(m) m.oninput=function(){ T.mean=m.value; updPrev(); };
+  $('tSay').oninput=function(){ T.say=this.value; updPrev(); };
+}
+function updPrev(){ var mean = meanOf(T); $('tPrev').innerHTML = '以後聽到「<b>'+esc(T.say.trim()||'？')+'</b>」→ 當作 <b>'+esc(mean||'？')+'</b>'; }
+$('teach').addEventListener('click', function(e){
+  var b = e.target.closest('button'); if(!b) return; var a=b.dataset.a, v=b.dataset.v;
+  if(a==='close'){ $('mTeach').classList.remove('show'); return; }
+  if(a==='mode'){ if(!T.free) T.mean = meanOf(T); T.free=!T.free; }
+  else if(a==='item'){ T.id=+b.dataset.id; var it=BYID[T.id]; T.spec = it.specs.length===1?it.specs[0].name:''; T.opts=it.optGroups.map(function(){return '';}); T.addons=[]; }
+  else if(a==='spec') T.spec = T.spec===v ? '' : v;
+  else if(a==='opt'){ var g=+b.dataset.g; T.opts[g] = T.opts[g]===v ? '' : v; }
+  else if(a==='add'){ var i=T.addons.indexOf(v); if(i>=0) T.addons.splice(i,1); else T.addons.push(v); }
+  else if(a==='save'){ save(b); return; }
+  else return;
+  drawTeach();
+});
+$('mTeach').addEventListener('click', function(e){ if(e.target===this) this.classList.remove('show'); });
+function save(btn){
+  var say = T.say.trim(), mean = meanOf(T);
+  if(!say){ toast('請填「店員說的」'); return; }
+  if(!mean){ toast('請選品項或打字填「代表什麼」'); return; }
+  btn.disabled = true; btn.textContent = '儲存中…';
+  var dup = ALIASES.find(function(a){ return a.say===say && a.row!==T.row; });
+  var row = T.row || (dup ? dup.row : 0);
+  call('aliasSave', PW, { row: row, say: say, mean: mean, on: T.on, note: T.row ? T.note : undefined }).then(function(list){
+    ALIASES = list; $('mTeach').classList.remove('show');
+    toast('已存：'+say+' → '+mean);
+    if(TAB==='test' && TEXT) runTest(TEXT); else draw();
+  }).catch(function(e){ toast(e.message); btn.disabled=false; btn.textContent='💾 存進學習表'; });
+}
+
+/* ---------- 按鈕 ---------- */
+document.addEventListener('click', function(e){
+  var b = e.target.closest('#app button'); if(!b) return;
+  var a = b.dataset.a, row = +b.dataset.row;
+  if(b.dataset.tab){ TAB = b.dataset.tab; DEL_ROW = 0; draw(); if(TAB==='log') refreshLogs(); return; }
+  if(a!=='del') DEL_ROW = 0;
+  if(a==='mic') mic();
+  else if(a==='type') runTest($('txt').value);
+  else if(a==='right'){ toast('👍 好的'); RES = null; TEXT=''; draw(); }
+  else if(a==='teach') openTeach({ say: guessSay(TEXT) });
+  else if(a==='new') openTeach({});
+  else if(a==='edit'){ var x = ALIASES.find(function(z){ return z.row===row; }); if(x) openTeach(x); }
+  else if(a==='toggle'){ var y = ALIASES.find(function(z){ return z.row===row; }); if(!y) return; b.disabled=true;
+    call('aliasSave', PW, { row: y.row, say: y.say, mean: y.mean, note: y.note, on: !y.on }).then(function(l){ ALIASES=l; draw(); }).catch(function(err){ toast(err.message); draw(); }); }
+  else if(a==='del'){
+    if(DEL_ROW !== row){ DEL_ROW = row; draw(); return; }
+    var d = ALIASES.find(function(z){ return z.row===row; }); DEL_ROW = 0; if(!d) return; b.disabled=true;
+    call('aliasDelete', PW, row, d.say).then(function(l){ ALIASES=l; toast('已刪除：'+d.say); draw(); }).catch(function(err){ toast(err.message); draw(); });
+  }
+  else if(a==='uselog'){ var l = LOGS[+b.dataset.i]; if(l) runTest(l.text); }
+});
+function refreshLogs(){ call('learnInit', PW).then(function(m){ LOGS = m.logs||[]; ALIASES = m.aliases||ALIASES; if(TAB!=='test') draw(); }).catch(function(){}); }
+
+var saved = ls('admin_pw'); if(saved) { showLogin(''); login(saved); } else showLogin('');
+</script>
+</body>
+</html>
