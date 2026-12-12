@@ -32,7 +32,9 @@
   .row input { font-size:17px; padding:9px 10px; border:2px solid var(--line); border-radius:10px; width:90px; }
   .cart { margin-top:12px; background:#fff; border:1px solid var(--line); border-radius:14px; overflow:hidden; }
   .cart .empty { padding:26px; text-align:center; color:var(--mut); font-size:16px; }
-  .it { display:grid; grid-template-columns:1fr auto; gap:6px 10px; padding:12px 14px; border-bottom:1px dashed var(--line); }
+  .it { display:grid; grid-template-columns:auto 1fr auto; gap:6px 10px; padding:12px 14px; border-bottom:1px dashed var(--line); align-items:start; }
+  .it .no { width:34px; height:34px; border-radius:50%; background:var(--ink); color:#fff; font-size:18px; font-weight:800; display:flex; align-items:center; justify-content:center; margin-top:2px; }
+  .it.flash { background:#fff4d6; transition:background .3s; }
   .it:last-child { border-bottom:0; }
   .it .nm { font-size:19px; font-weight:800; }
   .it .ex { font-size:14px; color:#5a4d42; margin-top:3px; }
@@ -150,7 +152,7 @@ function draw(){
   if(!CART.length) h += '<div class="empty">購物車是空的<br><small>說「'+esc(WAKE[0])+'」再說品項，例如：兩個蛋堡加蛋、一杯中杯奶茶去冰</small></div>';
   CART.forEach(function(x,i){
     var miss = missingOf(x), ex = extrasOf(x);
-    h += '<div class="it"><div data-ed="'+i+'"><div class="nm">'+esc(x.name)+'</div>'
+    h += '<div class="it'+(FLASH===i?' flash':'')+'"><div class="no">'+(i+1)+'</div><div data-ed="'+i+'"><div class="nm">'+esc(x.name)+'</div>'
        + (ex.length ? '<div class="ex">'+esc(ex.join(' / '))+'</div>' : '')
        + miss.map(function(m){ return '<span class="miss">請選'+esc(m)+'</span>'; }).join('')
        + (x.note ? '<div class="nt">※'+esc(x.note)+'</div>' : '') + '</div>'
@@ -162,7 +164,7 @@ function draw(){
   if(MENU && !MENU.aiReady) h += '<div class="warn">尚未設定 AI 金鑰，語音無法辨識品項。</div>';
   h += '<div class="typer"><input id="typed" placeholder="也可以打字點餐，例如：兩個蛋堡加蛋"><button id="bType">加入</button></div>';
   if(LAST) h += '<div class="last">上一張：<b>#'+esc(LAST.no)+'</b>　$'+LAST.total+'　'+esc(LAST.type)+'　已送出</div>';
-  h += '<div class="help">語音指令：<b>'+esc(WAKE.join('／'))+'</b> 開始點單 ・ <b>結帳</b> 唸金額後 3 秒自動送出 ・ <b>取消</b> 整張取消（結帳倒數時是停止送出）・ <b>補印</b> 上一張再印一次<br>品項可以點一下修改規格、糖度、冰塊、加購。</div>';
+  h += '<div class="help">語音指令：<b>'+esc(WAKE.join('／'))+'</b> 開始點單 ・ <b>結帳</b> 唸金額後 3 秒自動送出 ・ <b>取消</b> 整張取消（結帳倒數時是停止送出）・ <b>補印</b> 上一張再印一次<br>喊項次直接改：<b>第二項刪除</b>、<b>第一項加一</b>、<b>第一項減一</b>、<b>第三項改兩份</b><br>品項可以點一下修改規格、糖度、冰塊、加購。</div>';
   h += '</div><div class="bar"><button class="b1" id="bOrder">🎤 點餐</button><button class="b2" id="bPay" '+(CART.length?'':'disabled')+'>結帳</button>'
      + '<button class="b3" id="bCancel">取消</button><button class="b4" id="bRe" '+(LAST?'':'disabled')+'>補印</button></div>';
   $('app').innerHTML = h;
@@ -276,7 +278,64 @@ function handleOrderText(t){
   if(/^(整張取消|全部取消|取消訂單|取消|不要了|算了)$/.test(t) || /整張取消|全部取消|取消訂單/.test(t)){ cancelOrder(); return; }
   var m = t.match(/結帳|買單|結賬/);
   if(m){ var before = t.slice(0, m.index); if(before) queueParse(before); WANT_CHECKOUT = true; if(!PARSING) checkout(); return; }
+  if(localIndexCmd(t)) return;
   queueParse(t);
+}
+
+/* ---------- 喊項次直接改（不經過 AI，馬上改好） ---------- */
+var FLASH = -1;
+function zhNum(s){
+  if(/^\d+$/.test(s)) return Number(s);
+  var D = {零:0,一:1,二:2,兩:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9};
+  if(s === '十') return 10;
+  var m = /^([一二兩三四五六七八九])?十([一二三四五六七八九])?$/.exec(s);
+  if(m) return (m[1] ? D[m[1]] : 1) * 10 + (m[2] ? D[m[2]] : 0);
+  return s.length === 1 && D[s] != null ? D[s] : NaN;
+}
+var N_ = '[一二兩三四五六七八九十零\\d]+';
+// 回傳 true = 已經在手機上處理完；false = 交給 AI
+function localIndexCmd(t){
+  if(!/第|項|號/.test(t)) return false;
+  if(PARSING || PENDING) return false;                       // AI 還在處理時，交給 AI 一起排隊，避免互相覆蓋
+  t = t.replace(new RegExp('^(刪除|刪掉|移除|拿掉|去掉)(第?' + N_ + '(?:項|號))'), '$2刪除');
+  var parts = t.split(new RegExp('(?=第' + N_ + '[項号號]?)')).filter(Boolean);
+  var ops = [];
+  for(var k=0; k<parts.length; k++){
+    var p = parts[k], m, idx, rest;
+    if((m = new RegExp('^第?(' + N_ + ')(?:項|號)(.*)$').exec(p)) || (m = new RegExp('^第(' + N_ + ')(.*)$').exec(p))){ idx = zhNum(m[1]); rest = m[2]; }
+    else if((m = new RegExp('^(刪除|刪掉|移除|拿掉|去掉)第?(' + N_ + ')(?:項|號)?$').exec(p))){ idx = zhNum(m[2]); rest = '刪除'; }
+    else return false;
+    if(!(idx >= 1)) return false;
+    var op = parseOp(rest); if(!op || (op.n != null && !(op.n >= 1))) return false;
+    op.idx = idx; ops.push(op);
+  }
+  if(!ops.length) return false;
+  var bad = ops.filter(function(o){ return o.idx > CART.length; });
+  if(bad.length){ say('沒有第' + ordZh(bad[0].idx) + '項，目前只有' + qtyZh(CART.length) + '項'); return true; }
+  var refs = ops.map(function(o){ return { op:o, x:CART[o.idx-1] }; }), msgs = [];
+  refs.forEach(function(r){
+    var o = r.op, x = r.x, i = CART.indexOf(x); if(i < 0) return;
+    var label = '第' + ordZh(o.idx) + '項，' + x.name;
+    if(o.kind === 'del'){ CART.splice(i, 1); msgs.push(label + '，刪除'); FLASH = -1; return; }
+    var q = o.kind === 'set' ? o.n : x.qty + (o.kind === 'add' ? o.n : -o.n);
+    if(q <= 0){ CART.splice(i, 1); msgs.push(label + '，刪除'); FLASH = -1; return; }
+    x.qty = Math.min(50, q); msgs.push(label + '，' + qtyZh(x.qty) + '份'); FLASH = i;
+  });
+  VLOG.text.push(t);
+  VLOG.ai = CART.map(function(x){ return x.name + (extrasOf(x).length ? '（'+extrasOf(x).join('/')+'）' : '') + 'x' + x.qty; }).join('、');
+  setHeard(t, true); draw(); setTimeout(function(){ FLASH = -1; draw(); }, 1200);
+  say(msgs.join('；'));
+  return true;
+}
+function ordZh(n){ var D='零一二三四五六七八九'; if(n < 10) return D[n]; if(n < 20) return '十' + (n%10 ? D[n%10] : ''); return D[Math.floor(n/10)] + '十' + (n%10 ? D[n%10] : ''); }
+function parseOp(r){
+  var m;
+  r = r.replace(/^(的|那個|這個)/, '');
+  if(/^(刪除|刪掉|不要了?|移除|取消|拿掉|去掉|刪)$/.test(r)) return { kind:'del' };
+  if((m = new RegExp('^(?:加|多|再加?)(' + N_ + ')?(?:個|份|杯|顆|片)?$').exec(r))) return { kind:'add', n: m[1] ? zhNum(m[1]) : 1 };
+  if((m = new RegExp('^(?:減|少|扣)(' + N_ + ')?(?:個|份|杯|顆|片)?$').exec(r))) return { kind:'sub', n: m[1] ? zhNum(m[1]) : 1 };
+  if((m = new RegExp('^(?:改成?|變成?|要|改為)?(' + N_ + ')(?:個|份|杯|顆|片)$').exec(r))) return { kind:'set', n: zhNum(m[1]) };
+  return null;
 }
 
 /* ---------- AI 解析（排隊，一次一個） ---------- */
