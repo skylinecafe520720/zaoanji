@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#2b2118">
+<meta name="robots" content="noindex">
+<title>早安雞｜AI 語音試聽</title>
+<style>
+  :root { --main:#c65911; --ink:#2b2118; --mut:#8a7b6e; --line:#eadfd5; --bg:#f7f2ed; --ok:#2f8f46; --bad:#c62828; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif; color:var(--ink); background:var(--bg); padding-bottom:40px; }
+  button, input, select { font-family:inherit; }
+  button { cursor:pointer; }
+  .top { background:var(--ink); color:#fff; padding:12px 14px; position:sticky; top:0; z-index:5; }
+  .top h1 { font-size:18px; margin:0; }
+  .top small { opacity:.8; }
+  .wrap { max-width:720px; margin:0 auto; padding:12px; }
+  .card { margin-top:12px; background:#fff; border:1px solid var(--line); border-radius:14px; padding:12px 14px; }
+  .card h2 { font-size:16px; margin:0 0 8px; }
+  .note { font-size:13px; color:var(--mut); line-height:1.6; }
+  .big { display:block; width:100%; text-align:left; margin-top:8px; padding:14px; border-radius:12px; border:2px solid var(--line); background:#fff; font-size:17px; font-weight:700; color:var(--ink); }
+  .big.on { border-color:var(--ok); background:#e6f4ea; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:8px; }
+  .row label { font-size:14px; color:var(--mut); }
+  .row select, .row input { font-size:16px; padding:8px; border:2px solid var(--line); border-radius:10px; }
+  .play { width:100%; margin-top:10px; padding:14px; font-size:18px; font-weight:800; border:0; border-radius:12px; background:var(--main); color:#fff; }
+  .cmp { display:flex; gap:8px; margin-top:8px; }
+  .cmp button { flex:1; padding:12px; font-size:16px; font-weight:700; border-radius:12px; border:0; color:#fff; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { padding:8px 11px; border-radius:10px; border:2px solid var(--line); background:#fff; font-size:15px; color:var(--ink); }
+  .chip.on { border-color:var(--ok); background:#e6f4ea; }
+  .login { max-width:340px; margin:80px auto; background:#fff; padding:24px; border-radius:14px; border:1px solid var(--line); }
+  .login input { width:100%; padding:12px; font-size:18px; border:1px solid var(--line); border-radius:10px; margin:12px 0; }
+  .login button { width:100%; padding:14px; font-size:18px; font-weight:800; background:var(--main); color:#fff; border:0; border-radius:12px; }
+  .err { color:var(--bad); font-size:14px; min-height:1.2em; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+var BASE = "https://script.google.com/macros/s/AKfycbyqKHFdCgHrHL3bkHUS9JpVOq0qM2b4fpIz4S6YEVbTZ7F_nCnlGVVzMXzBAwFS0jQJ/exec";
+var PW = '', AC = null, VPACK = null, PLAYING = null;
+var ZH_DIGIT = '零一二三四五六七八九';
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function ls(k,v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v); }catch(e){ return null; } }
+function call(fn){
+  var args=[].slice.call(arguments,1);
+  return fetch(BASE, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify({fn:fn, args:args}) })
+    .then(function(r){ if(!r.ok) throw new Error('伺服器回應 '+r.status); return r.json(); })
+    .then(function(j){ if(!j.ok) throw new Error(j.error||'發生錯誤'); return j.data; });
+}
+var MU = (function(){ var T = new Float32Array(256); for(var i=0;i<256;i++){ var u = ~i & 255, sg = u & 128, e = (u>>4) & 7, m = u & 15, x = (((m<<3) + 0x84) << e) - 0x84; T[i] = (sg ? -x : x) / 32768; } return T; })();
+
+function showLogin(err){
+  $('app').innerHTML = '<div class="login"><h2 style="margin:0">AI 語音試聽</h2><div style="color:var(--mut);font-size:14px">請輸入後台密碼</div>'
+    + '<input id="pw" type="password"><div class="err">'+esc(err||'')+'</div><button id="go">登入並載入語音</button></div>';
+  var saved = ls('admin_pw'); if(saved) $('pw').value = saved;
+  $('go').onclick = function(){ login($('pw').value); };
+}
+function login(pw){
+  try { AC = AC || new (window.AudioContext||window.webkitAudioContext)(); AC.resume(); } catch(e){}
+  var b=$('go'); b.disabled=true; b.textContent='載入語音中…（約 1.6 MB）';
+  call('voicePack', pw).then(function(p){
+    PW = pw; ls('admin_pw', pw); VPACK = {};
+    Object.keys(p.clips).forEach(function(k){
+      var bin = atob(p.clips[k]), buf = AC.createBuffer(1, bin.length, p.rate), d = buf.getChannelData(0);
+      for(var i=0;i<bin.length;i++) d[i] = MU[bin.charCodeAt(i)];
+      VPACK[k] = buf;
+    });
+    draw();
+  }).catch(function(e){ showLogin(e.message); });
+}
+
+/* 組句（和出單後台同一套規則） */
+function zhN(n){ n = Number(n); if(n < 10) return ZH_DIGIT[n]; if(n < 20) return '十' + (n%10 ? ZH_DIGIT[n%10] : ''); return ZH_DIGIT[Math.floor(n/10)] + '十' + (n%10 ? ZH_DIGIT[n%10] : ''); }
+function noTok(no){ return String(no).split('').map(function(d){ return ZH_DIGIT[d]; }).concat(['號']); }
+function timeTok(t){ var m = /^(\d{1,2}):(\d{2})$/.exec(t||''); if(!m) return null; var h=+m[1], mi=+m[2]; return [zhN(h)+'點'].concat(mi ? [zhN(mi)+'分'] : []); }
+function build(f){
+  if(f.kind==='櫃台') return ['櫃台單', ','].concat(noTok(f.no), [',', f.type], f.type==='內用' ? [',', zhN(f.table)+'桌'] : []);
+  if(f.kind==='到店') return ['新訂單', ','].concat(noTok(f.no), [',', '到店內用', ','], f.time ? timeTok(f.time).concat(['到']) : ['盡快到']);
+  if(f.type==='內用') return ['新訂單', ','].concat(noTok(f.no), [',', '內用', ',', zhN(f.table)+'桌']);
+  return ['新訂單', ','].concat(noTok(f.no), [',', '外帶', ','], f.time ? timeTok(f.time).concat(['取餐']) : ['盡快取餐']);
+}
+function textOf(tok){ return tok.map(function(k){ return k===',' ? '，' : k; }).join(''); }
+
+/* 播放 */
+function playTok(tok, el){
+  try { AC.resume(); } catch(e){}
+  var miss = tok.filter(function(k){ return k!==',' && !VPACK[k]; });
+  if(miss.length){ alertMiss(miss); return; }
+  var t = AC.currentTime + 0.06;
+  tok.forEach(function(k){ if(k===','){ t += 0.16; return; } var s = AC.createBufferSource(); s.buffer = VPACK[k]; s.connect(AC.destination); s.start(t); t += VPACK[k].duration + 0.02; });
+  mark(el, (t - AC.currentTime) * 1000);
+}
+function playPhone(text, el){
+  if(!('speechSynthesis' in window)) return;
+  var vs = speechSynthesis.getVoices(), v = vs.find(function(x){ return /zh[-_]TW/i.test(x.lang); }) || vs.find(function(x){ return /^zh/i.test(x.lang); });
+  var u = new SpeechSynthesisUtterance(text.replace(/，/g,'，')); u.lang = v ? v.lang : 'zh-TW'; if(v) u.voice = v; u.rate = 0.95;
+  speechSynthesis.cancel(); speechSynthesis.speak(u); mark(el, 2500);
+}
+function mark(el, ms){ if(!el) return; el.classList.add('on'); setTimeout(function(){ el.classList.remove('on'); }, ms); }
+function alertMiss(m){ var n=$('miss'); if(n) n.textContent = '語音庫沒有：' + m.join('、') + '（實際播報會改用手機語音）'; }
+
+var SAMPLES = [
+  { kind:'外帶', type:'外帶', no:'012', time:'07:30' },
+  { kind:'外帶', type:'內用', no:'013', table:5 },
+  { kind:'外帶', type:'外帶', no:'014', time:'' },
+  { kind:'到店', no:'015', time:'08:20' },
+  { kind:'櫃台', no:'016', type:'外帶' },
+  { kind:'櫃台', no:'017', type:'內用', table:3 },
+];
+var EXTRA = [
+  ['提醒', ',', '還有三張單', '還沒出單', ',', '零','一','二','號', ',', '零','一','三','號', ',', '零','一','四','號'],
+  ['營業狀態', ',', '塞車暫停'],
+  ['未出單提醒已開啟', ',', '一分鐘提醒一次'],
+  ['語音播報已開啟'],
+];
+function draw(){
+  var h = '<div class="top"><h1>🔊 AI 語音試聽 <small>（已載入 '+Object.keys(VPACK).length+' 段，只播放，不會影響訂單）</small></h1></div><div class="wrap">';
+  h += '<div class="card"><h2>① 常見播報</h2><div class="note">點一下播放 AI 語音。</div>';
+  SAMPLES.forEach(function(f, i){ h += '<button class="big" data-s="'+i+'">▶ '+esc(textOf(build(f)))+'</button>'; });
+  EXTRA.forEach(function(t, i){ h += '<button class="big" data-x="'+i+'">▶ '+esc(textOf(t))+'</button>'; });
+  h += '</div>';
+  h += '<div class="card"><h2>② 自己組一句</h2>'
+    + '<div class="row"><label>類型</label><select id="fKind"><option value="外帶">外帶（線上）</option><option value="內用">內用（掃桌號）</option><option value="到店">到店內用（預約）</option><option value="櫃台外帶">櫃台單・外帶</option><option value="櫃台內用">櫃台單・內用</option></select></div>'
+    + '<div class="row"><label>單號</label><input id="fNo" value="023" maxlength="3" style="width:80px"><label>時間</label><select id="fTime"><option value="">盡快</option>'
+    + (function(){ var o=''; for(var hh=6; hh<=13; hh++) for(var m=0;m<60;m+=10) o += '<option>'+('0'+hh).slice(-2)+':'+('0'+m).slice(-2)+'</option>'; return o; })()
+    + '</select><label>桌號</label><select id="fTable">' + (function(){ var o=''; for(var t=1;t<=30;t++) o += '<option>'+t+'</option>'; return o; })() + '</select></div>'
+    + '<div id="fText" class="note" style="margin-top:8px;font-size:15px;color:var(--ink)"></div>'
+    + '<div class="cmp"><button id="bAi" style="background:var(--main)">▶ AI 語音</button><button id="bPhone" style="background:#8a7b6e">▶ 手機語音（比較用）</button></div>'
+    + '<div id="miss" class="note" style="color:var(--bad)"></div></div>';
+  h += '<div class="card"><h2>③ 逐段試聽（全部 '+Object.keys(VPACK).length+' 段）</h2><div class="note">哪一段念得怪怪的，把那個詞告訴我，我幫您重錄。</div><div class="chips" style="margin-top:8px">'
+    + Object.keys(VPACK).map(function(k){ return '<button class="chip" data-k="'+esc(k)+'">'+esc(k)+'</button>'; }).join('') + '</div></div>';
+  $('app').innerHTML = h + '</div>';
+  ['fKind','fNo','fTime','fTable'].forEach(function(id){ $(id).oninput = $(id).onchange = updForm; });
+  updForm();
+  $('bAi').onclick = function(){ playTok(build(form()), this); };
+  $('bPhone').onclick = function(){ playPhone(textOf(build(form())), this); };
+}
+function form(){
+  var k = $('fKind').value, no = ($('fNo').value.replace(/\D/g,'') || '0');
+  if(k==='櫃台外帶') return { kind:'櫃台', type:'外帶', no:no };
+  if(k==='櫃台內用') return { kind:'櫃台', type:'內用', no:no, table:$('fTable').value };
+  if(k==='到店') return { kind:'到店', no:no, time:$('fTime').value };
+  return { kind:'外帶', type:k, no:no, time:$('fTime').value, table:$('fTable').value };
+}
+function updForm(){ $('fText').textContent = '會念：' + textOf(build(form())); $('miss').textContent = ''; }
+document.addEventListener('click', function(e){
+  var b = e.target.closest('#app button'); if(!b || !VPACK) return;
+  if(b.dataset.s != null) playTok(build(SAMPLES[+b.dataset.s]), b);
+  else if(b.dataset.x != null) playTok(EXTRA[+b.dataset.x], b);
+  else if(b.dataset.k != null) playTok([b.dataset.k], b);
+});
+showLogin('');
+</script>
+</body>
+</html>
