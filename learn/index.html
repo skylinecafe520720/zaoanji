@@ -35,7 +35,12 @@
   .meta { margin-top:6px; font-size:14px; color:var(--blue); }
   .btns { display:flex; gap:8px; margin-top:12px; }
   .btns button { flex:1; padding:13px 6px; border-radius:12px; border:0; font-size:17px; font-weight:800; color:#fff; }
-  .bok { background:var(--ok); } .bteach { background:var(--main); } .bgray { background:#8a7b6e; } .bbad { background:var(--bad); }
+  .bok { background:var(--ok); } .badd { background:var(--blue); }
+  .arow { display:grid; grid-template-columns:auto 1fr; gap:4px 10px; align-items:center; padding:10px 0; border-bottom:1px dashed var(--line); }
+  .arow input[type=checkbox] { width:22px; height:22px; }
+  .arow .fld { padding:8px; font-size:16px; }
+  .arow .to { grid-column:2; font-size:15px; color:var(--main); font-weight:700; }
+  .arow .tag { grid-column:2; font-size:12px; color:var(--mut); } .bteach { background:var(--main); } .bgray { background:#8a7b6e; } .bbad { background:var(--bad); }
   .al { display:grid; grid-template-columns:1fr auto; gap:6px; align-items:center; padding:10px 0; border-bottom:1px dashed var(--line); }
   .al:last-child { border-bottom:0; }
   .al .s { font-size:18px; font-weight:800; }
@@ -142,7 +147,9 @@ function drawTest(){
     if(RES.unknown && RES.unknown.length) h += '<div class="unk">對不上：'+esc(RES.unknown.join('、'))+'</div>';
     var used = ALIASES.filter(function(a){ return a.on && a.say && TEXT.indexOf(a.say)>=0; });
     if(used.length) h += '<div class="meta">📘 有用到學習表：'+used.map(function(a){ return esc(a.say)+' → '+esc(a.mean); }).join('、')+'</div>';
-    h += '<div class="btns"><button class="bok" data-a="right">✅ 正確</button><button class="bteach" data-a="teach">✏️ 不對，教它</button></div></div>';
+    h += '<div class="btns"><button class="bok" data-a="right">✅ 正確</button><button class="bteach" data-a="teach">✏️ 不對，教它</button></div>';
+    if(RES.items.length) h += '<div class="btns"><button class="badd" data-a="addall">📘 加到學習表</button></div>';
+    h += '</div>';
   }
   return h;
 }
@@ -234,6 +241,8 @@ function updPrev(){ var mean = meanOf(T); $('tPrev').innerHTML = '以後聽到�
 $('teach').addEventListener('click', function(e){
   var b = e.target.closest('button'); if(!b) return; var a=b.dataset.a, v=b.dataset.v;
   if(a==='close'){ $('mTeach').classList.remove('show'); return; }
+  if(a==='saveall'){ saveAll(b); return; }
+  if(T && T.mode==='all') return;
   if(a==='mode'){ if(!T.free) T.mean = meanOf(T); T.free=!T.free; }
   else if(a==='item'){ T.id=+b.dataset.id; var it=BYID[T.id]; T.spec = it.specs.length===1?it.specs[0].name:''; T.opts=it.optGroups.map(function(){return '';}); T.addons=[]; }
   else if(a==='spec') T.spec = T.spec===v ? '' : v;
@@ -258,6 +267,69 @@ function save(btn){
   }).catch(function(e){ toast(e.message); btn.disabled=false; btn.textContent='💾 存進學習表'; });
 }
 
+/* ---------- 一鍵加到學習表（把這次辨識結果存成講法） ---------- */
+var QTY_RE = /^[一二兩三四五六七八九十\d]+\s*(個|份|杯|顆|片|盒|碗|條|根|塊|包|罐|瓶|組|套|個人)?/;
+function splitSay(text){
+  return String(text||'').split(/[\s，,、。；;]+|還有|然後|再來|跟|和/).map(function(seg){
+    seg = seg.trim().replace(/(內用|外帶)(第)?[一二兩三四五六七八九十\d]*桌?/g,'').replace(/^第?[一二兩三四五六七八九十\d]+桌/,'');
+    seg = seg.replace(QTY_RE, '').replace(/[一二兩三四五六七八九十\d]+\s*(個|份|杯|顆|片|盒|碗|條|根|塊|包|罐|瓶|組|套)$/, '').trim();
+    return seg;
+  }).filter(function(seg){ return seg && !/^(內用|外帶|好|對|謝謝|要|我要|給我)$/.test(seg); });
+}
+function meanOfItem(x){
+  var it = BYID[x.id], s = x.name, parts = [];
+  if(it && it.specs.length>1 && x.spec) parts.push(x.spec);
+  (x.optList||[]).forEach(function(o){ if(o) parts.push(o); });
+  if(parts.length) s += '／' + parts.join('／');
+  (x.addons||[]).forEach(function(a){ s += '＋' + a; });
+  return s;
+}
+function overlap(a, b){ var n=0; for(var i=0;i<a.length;i++) if(b.indexOf(a[i])>=0) n++; return n; }
+function openAddAll(){
+  var segs = splitSay(TEXT), items = RES.items, used = {};
+  var rows = items.map(function(x, i){
+    var say = '';
+    if(segs.length === items.length) say = segs[i];
+    else {
+      var best = -1, bi = -1;
+      segs.forEach(function(sg, j){ if(used[j]) return; var sc = overlap(sg, x.name + meanOfItem(x)); if(sc > best){ best = sc; bi = j; } });
+      if(bi >= 0 && best > 0){ say = segs[bi]; used[bi] = 1; } else say = x.name;
+    }
+    var mean = meanOfItem(x), ex = ALIASES.find(function(a){ return a.say === say; });
+    var same = say === x.name && mean === x.name;
+    return { say: say, mean: mean, on: !same && !(ex && ex.mean === mean), ex: ex };
+  });
+  T = { mode:'all', rows: rows };
+  drawAddAll(); $('mTeach').classList.add('show');
+}
+function drawAddAll(){
+  var h = '<h3>📘 加到學習表</h3><div class="note">「店員說的」可以直接修改（只留那個詞，不用數量）。打勾的才會存。</div>';
+  T.rows.forEach(function(r, i){
+    var tag = r.ex ? (r.ex.mean === r.mean ? '學習表已經有一樣的，不用再存' : '學習表已有「'+esc(r.ex.say)+' → '+esc(r.ex.mean)+'」，存了會更新') : (r.say === r.mean ? '講法和品名一樣，AI 本來就認得，可以不存' : '新的講法');
+    h += '<div class="arow"><input type="checkbox" data-i="'+i+'" '+(r.on?'checked':'')+'><input class="fld" data-say="'+i+'" value="'+esc(r.say)+'">'
+      + '<div class="to">→ '+esc(r.mean)+'</div><div class="tag">'+tag+'</div></div>';
+  });
+  h += '<div class="btns"><button class="bgray" data-a="close">取消</button><button class="badd" data-a="saveall">💾 存進學習表</button></div>';
+  $('teach').innerHTML = h;
+  [].forEach.call($('teach').querySelectorAll('[data-say]'), function(inp){ inp.oninput = function(){ var r = T.rows[+inp.dataset.say]; r.say = inp.value.trim(); r.ex = ALIASES.find(function(a){ return a.say === r.say; }); }; });
+  [].forEach.call($('teach').querySelectorAll('input[type=checkbox]'), function(cb){ cb.onchange = function(){ T.rows[+cb.dataset.i].on = cb.checked; }; });
+}
+function saveAll(btn){
+  var todo = T.rows.filter(function(r){ return r.on && r.say && r.mean; });
+  if(!todo.length){ toast('沒有勾選要存的講法'); return; }
+  btn.disabled = true; var n = 0, fails = [];
+  (function next(){
+    if(n >= todo.length){
+      $('mTeach').classList.remove('show');
+      toast(fails.length ? '存了 '+(todo.length-fails.length)+' 筆，失敗：'+fails.join('、') : '已存 '+todo.length+' 筆到學習表');
+      draw(); return;
+    }
+    var r = todo[n++]; btn.textContent = '儲存中… '+n+'/'+todo.length;
+    var ex = ALIASES.find(function(a){ return a.say === r.say; });
+    call('aliasSave', PW, { row: ex ? ex.row : 0, say: r.say, mean: r.mean, on: true }).then(function(l){ ALIASES = l; }).catch(function(){ fails.push(r.say); }).then(next);
+  })();
+}
+
 /* ---------- 按鈕 ---------- */
 document.addEventListener('click', function(e){
   var b = e.target.closest('#app button'); if(!b) return;
@@ -268,6 +340,7 @@ document.addEventListener('click', function(e){
   else if(a==='type') runTest($('txt').value);
   else if(a==='right'){ toast('👍 好的'); RES = null; TEXT=''; draw(); }
   else if(a==='teach') openTeach({ say: guessSay(TEXT) });
+  else if(a==='addall') openAddAll();
   else if(a==='new') openTeach({});
   else if(a==='edit'){ var x = ALIASES.find(function(z){ return z.row===row; }); if(x) openTeach(x); }
   else if(a==='toggle'){ var y = ALIASES.find(function(z){ return z.row===row; }); if(!y) return; b.disabled=true;
