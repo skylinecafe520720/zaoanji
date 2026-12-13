@@ -136,7 +136,14 @@ function total(){ return CART.reduce(function(a,x){ return a + unitOf(x)*x.qty; 
 function extrasOf(x){ var it=BYID[x.id]; return [it && it.specs.length>1 ? x.spec : ''].concat(x.optList||[], x.addons||[]).filter(Boolean); }
 
 /* ---------- 畫面 ---------- */
+var COMPOSING = false, DRAW_LATER = false;
 function draw(){
+  if(COMPOSING){ DRAW_LATER = true; return; }          // 正在用注音／拼音選字時先不重畫，選完字再畫
+  var keep = ['typed','tbl'].map(function(id){ var el = $(id); return el ? { id:id, v:el.value, f:document.activeElement===el, s:el.selectionStart } : null; }).filter(Boolean);
+  drawNow();
+  keep.forEach(function(k){ var el = $(k.id); if(!el) return; if(k.id==='typed') el.value = k.v; if(k.f){ el.focus(); try{ el.setSelectionRange(k.s, k.s); }catch(e){} } });
+}
+function drawNow(){
   var st = { idle:['待命中','說「'+WAKE[0]+'」開始點單'], order:['點單中','直接說品項，說「結帳」完成'], confirm:['',''], busy:['處理中…',''] }[MODE];
   var h = '<div class="top"><h1>早安雞｜櫃台語音點餐</h1><span class="pill '+(MIC?'on':'off')+'" id="micPill">'+(MIC?'🎤 收音中':'🎤 未收音')+'</span></div><div class="wrap">';
   if(!MIC){
@@ -179,7 +186,11 @@ function bind(){
   document.querySelectorAll('[data-del]').forEach(function(b){ b.onclick = function(){ CART.splice(+b.dataset.del,1); draw(); }; });
   document.querySelectorAll('[data-ed]').forEach(function(b){ b.onclick = function(){ openEdit(+b.dataset.ed); }; });
   $('bType').onclick = function(){ var t=$('typed').value.trim(); if(!t) return; $('typed').value=''; if(MODE==='idle') MODE='order'; handleOrderText(t); };
-  $('typed').onkeydown = function(e){ if(e.key==='Enter') $('bType').click(); };
+  $('typed').onkeydown = function(e){ if(e.key==='Enter' && !e.isComposing && e.keyCode!==229) $('bType').click(); };
+  ['typed','tbl'].forEach(function(id){ var el = $(id); if(!el) return;
+    el.addEventListener('compositionstart', function(){ COMPOSING = true; });
+    el.addEventListener('compositionend', function(){ COMPOSING = false; if(DRAW_LATER){ DRAW_LATER = false; draw(); } });
+    el.addEventListener('blur', function(){ if(COMPOSING){ COMPOSING = false; if(DRAW_LATER){ DRAW_LATER = false; draw(); } } }); });
   $('bOrder').onclick = function(){ if(!MIC) startMic(); startOrder(); };
   $('bPay').onclick = function(){ if(MODE==='idle') MODE='order'; checkout(); };
   $('bCancel').onclick = function(){ if(MODE==='confirm') cancelConfirm(); else cancelOrder(); };
