@@ -129,7 +129,7 @@ function draw(){
     + '</div></div><div class="wrap">';
   if(TAB==='test') h += drawTest(); else if(TAB==='alias') h += drawAlias(); else h += drawLog();
   $('app').innerHTML = h + '</div>';
-  if(TAB==='test'){ var inp=$('txt'); inp.value=TEXT; inp.onkeydown=function(e){ if(e.key==='Enter') runTest(inp.value); }; }
+  if(TAB==='test'){ var inp=$('txt'); inp.value=TEXT; inp.onkeydown=function(e){ if(e.key==='Enter' && !e.isComposing && e.keyCode!==229) runTest(inp.value); }; }
 }
 function drawTest(){
   var h = '<div class="note">像在櫃台一樣說一句點餐（例如「起司蛋餅一個 大冰豆一杯」），看 AI 聽成什麼。錯了就按「教它」，存進學習表後會自動再測一次。</div>';
@@ -147,8 +147,7 @@ function drawTest(){
     if(RES.unknown && RES.unknown.length) h += '<div class="unk">對不上：'+esc(RES.unknown.join('、'))+'</div>';
     var used = ALIASES.filter(function(a){ return a.on && a.say && TEXT.indexOf(a.say)>=0; });
     if(used.length) h += '<div class="meta">📘 有用到學習表：'+used.map(function(a){ return esc(a.say)+' → '+esc(a.mean); }).join('、')+'</div>';
-    h += '<div class="btns"><button class="bok" data-a="right">✅ 正確</button><button class="bteach" data-a="teach">✏️ 不對，教它</button></div>';
-    if(RES.items.length) h += '<div class="btns"><button class="badd" data-a="addall">📘 加到學習表</button></div>';
+    h += '<div class="btns"><button class="bok" data-a="right">✅ 正確，加到學習表</button><button class="bteach" data-a="teach">✏️ 不對，教它</button></div>';
     h += '</div>';
   }
   return h;
@@ -222,8 +221,7 @@ function drawTeach(){
     h += '<input class="fld" id="tMean" value="'+esc(T.mean)+'" placeholder="例如：豆漿／大／冰、絞肉漢堡＋加蛋">';
   } else {
     h += '<input class="fld" id="tQ" value="'+esc(T.q)+'" placeholder="🔍 搜尋品項，例如：蛋餅、豆漿">';
-    var q = T.q.trim(), list = ITEMS.filter(function(x){ return !q || x.name.indexOf(q)>=0 || String(x.cat).indexOf(q)>=0; });
-    h += '<div class="pick">'+list.slice(0,60).map(function(x){ return '<button data-a="item" data-id="'+x.id+'" class="'+(T.id===x.id?'on':'')+'">'+esc(x.name)+'<small>'+esc(x.cat)+'</small></button>'; }).join('')+(list.length?'':'<div class="empty">找不到</div>')+'</div>';
+    h += '<div class="pick" id="tPick">'+pickHtml()+'</div>';
     if(it){
       if(it.specs.length>1) h += '<div class="sec"><div class="t">規格</div><div class="chips">'+it.specs.map(function(s){ return '<button class="chip '+(T.spec===s.name?'on':'')+'" data-a="spec" data-v="'+esc(s.name)+'">'+esc(s.name)+'</button>'; }).join('')+'</div></div>';
       it.optGroups.forEach(function(g,gi){ h += '<div class="sec"><div class="t">'+optTitle(g)+'</div><div class="chips">'+g.map(function(o){ return '<button class="chip '+(T.opts[gi]===o?'on':'')+'" data-a="opt" data-g="'+gi+'" data-v="'+esc(o)+'">'+esc(o)+'</button>'; }).join('')+'</div></div>'; });
@@ -233,9 +231,19 @@ function drawTeach(){
   h += '</div><div class="preview" id="tPrev"></div>';
   h += '<div class="btns"><button class="bgray" data-a="close">取消</button><button class="bteach" data-a="save">💾 存進學習表</button></div>';
   $('teach').innerHTML = h; updPrev();
-  var q=$('tQ'); if(q){ q.oninput=function(){ T.q=q.value; var p=q.selectionStart; drawTeach(); var n=$('tQ'); n.focus(); n.setSelectionRange(p,p); }; }
+  var q=$('tQ');
+  if(q){   // 打中文時（注音／拼音還在選字）不要重畫，選完字才篩選，避免字打不進去
+    var comp = false, upd = function(){ T.q = q.value; $('tPick').innerHTML = pickHtml(); };
+    q.addEventListener('compositionstart', function(){ comp = true; });
+    q.addEventListener('compositionend', function(){ comp = false; upd(); });
+    q.addEventListener('input', function(e){ if(!comp && !e.isComposing) upd(); });
+  }
   var m=$('tMean'); if(m) m.oninput=function(){ T.mean=m.value; updPrev(); };
   $('tSay').oninput=function(){ T.say=this.value; updPrev(); };
+}
+function pickHtml(){
+  var q = T.q.trim(), list = ITEMS.filter(function(x){ return !q || x.name.indexOf(q)>=0 || String(x.cat).indexOf(q)>=0; });
+  return list.slice(0,60).map(function(x){ return '<button data-a="item" data-id="'+x.id+'" class="'+(T.id===x.id?'on':'')+'">'+esc(x.name)+'<small>'+esc(x.cat)+'</small></button>'; }).join('')+(list.length?'':'<div class="empty">找不到</div>');
 }
 function updPrev(){ var mean = meanOf(T); $('tPrev').innerHTML = '以後聽到「<b>'+esc(T.say.trim()||'？')+'</b>」→ 當作 <b>'+esc(mean||'？')+'</b>'; }
 $('teach').addEventListener('click', function(e){
@@ -285,7 +293,7 @@ function meanOfItem(x){
   return s;
 }
 function overlap(a, b){ var n=0; for(var i=0;i<a.length;i++) if(b.indexOf(a[i])>=0) n++; return n; }
-function openAddAll(){
+function buildRows(){
   var segs = splitSay(TEXT), items = RES.items, used = {};
   var rows = items.map(function(x, i){
     var say = '';
@@ -299,8 +307,16 @@ function openAddAll(){
     var same = say === x.name && mean === x.name;
     return { say: say, mean: mean, on: !same && !(ex && ex.mean === mean), ex: ex };
   });
-  T = { mode:'all', rows: rows };
-  drawAddAll(); $('mTeach').classList.add('show');
+  return { rows: rows, sure: segs.length === items.length };
+}
+function openAddAll(rows){ T = { mode:'all', rows: rows || buildRows().rows }; drawAddAll(); $('mTeach').classList.add('show'); }
+// 按「正確」：拆得準就直接存進學習表；拆不準才跳出確認清單
+function markRight(btn){
+  if(!RES || !RES.items.length){ toast('👍 好的'); RES = null; TEXT = ''; draw(); return; }
+  var b = buildRows(), todo = b.rows.filter(function(r){ return r.on && r.say && r.mean; });
+  if(!todo.length){ toast('👍 正確（都是菜單原名或學習表已有，不用再存）'); RES = null; TEXT = ''; draw(); return; }
+  if(!b.sure){ openAddAll(b.rows); toast('這句拆不太準，請確認要存的講法'); return; }
+  saveRows(todo, btn, function(){ RES = null; TEXT = ''; });
 }
 function drawAddAll(){
   var h = '<h3>📘 加到學習表</h3><div class="note">「店員說的」可以直接修改（只留那個詞，不用數量）。打勾的才會存。</div>';
@@ -317,14 +333,18 @@ function drawAddAll(){
 function saveAll(btn){
   var todo = T.rows.filter(function(r){ return r.on && r.say && r.mean; });
   if(!todo.length){ toast('沒有勾選要存的講法'); return; }
-  btn.disabled = true; var n = 0, fails = [];
+  saveRows(todo, btn, function(){ RES = null; TEXT = ''; });
+}
+function saveRows(todo, btn, after){
+  if(btn) btn.disabled = true; var n = 0, fails = [];
   (function next(){
     if(n >= todo.length){
       $('mTeach').classList.remove('show');
-      toast(fails.length ? '存了 '+(todo.length-fails.length)+' 筆，失敗：'+fails.join('、') : '已存 '+todo.length+' 筆到學習表');
-      draw(); return;
+      var ok = todo.filter(function(r){ return fails.indexOf(r.say) < 0; }).map(function(r){ return r.say+' → '+r.mean; });
+      toast(fails.length ? '存了 '+ok.length+' 筆，失敗：'+fails.join('、') : '📘 已加入學習表：'+ok.join('、'));
+      if(after) after(); draw(); return;
     }
-    var r = todo[n++]; btn.textContent = '儲存中… '+n+'/'+todo.length;
+    var r = todo[n++]; if(btn) btn.textContent = '儲存中… '+n+'/'+todo.length;
     var ex = ALIASES.find(function(a){ return a.say === r.say; });
     call('aliasSave', PW, { row: ex ? ex.row : 0, say: r.say, mean: r.mean, on: true }).then(function(l){ ALIASES = l; }).catch(function(){ fails.push(r.say); }).then(next);
   })();
@@ -338,7 +358,7 @@ document.addEventListener('click', function(e){
   if(a!=='del') DEL_ROW = 0;
   if(a==='mic') mic();
   else if(a==='type') runTest($('txt').value);
-  else if(a==='right'){ toast('👍 好的'); RES = null; TEXT=''; draw(); }
+  else if(a==='right') markRight(b);
   else if(a==='teach') openTeach({ say: guessSay(TEXT) });
   else if(a==='addall') openAddAll();
   else if(a==='new') openTeach({});
