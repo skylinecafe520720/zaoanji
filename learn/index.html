@@ -139,7 +139,8 @@ function drawTest(){
   if(BUSY) h += '<div class="card"><div class="heard">聽到：<b>'+esc(TEXT)+'</b></div><div class="meta">AI 辨識中…</div></div>';
   else if(ERR) h += '<div class="card"><div class="unk">'+esc(ERR)+'</div></div>';
   else if(RES){
-    h += '<div class="card"><div class="heard">聽到：<b>'+esc(TEXT)+'</b></div><div class="res">';
+    h += '<div class="card"><div class="heard">聽到：<b>'+esc(TEXT)+'</b></div>'
+      + (RES.via ? '<div class="meta">'+(RES.via==='學習表' ? '⚡ 學習表直接對到（沒有用 AI，不花 token）' : '🤖 AI 判斷')+'</div>' : '') + '<div class="res">';
     if(!RES.items.length) h += '<div class="empty">AI 沒有對到任何品項</div>';
     RES.items.forEach(function(x){ var ex=extrasOf(x); h += '<div class="ri">'+esc(x.name)+' × '+x.qty+(ex.length||x.note?'<small>'+esc(ex.join('　'))+(x.note?'　備註：'+esc(x.note):'')+'</small>':'')+'</div>'; });
     h += '</div>';
