@@ -26,6 +26,8 @@
   .status .cd { font-size:44px; line-height:1.1; }
   .heard { margin:8px 2px 0; min-height:22px; font-size:15px; color:var(--mut); }
   .heard b { color:var(--ink); }
+  .heard .via { font-size:12px; padding:2px 7px; border-radius:8px; margin-left:4px; white-space:nowrap; }
+  .heard .via.lt { background:#e6f4ea; color:#2f8f46; } .heard .via.ai { background:#e8eef7; color:#3b5b8a; } .heard .via.off { background:#fde8e8; color:#c62828; }
   .row { display:flex; gap:8px; align-items:center; margin-top:10px; flex-wrap:wrap; }
   .seg button { font-size:17px; padding:9px 18px; border:2px solid var(--line); background:#fff; border-radius:10px; font-weight:700; color:var(--ink); }
   .seg button.on { background:var(--main); border-color:var(--main); color:#fff; }
@@ -86,7 +88,8 @@ var BASE = "https://script.google.com/macros/s/AKfycbyqKHFdCgHrHL3bkHUS9JpVOq0qM
 var PW = '', MENU = null, BYID = {}, WAKE = ['點餐'];
 var MODE = 'idle';            // idle 待命｜order 點單中｜confirm 結帳確認｜busy 送出中
 var CART = [], TYPE = '外帶', TABLE = '', UNKNOWN = [], LAST = null;
-var VLOG = { text: [], ai: '' };
+var VLOG = { text: [], ai: '', via: [] };
+var AIOFF = false, HEARD = '';
 var PARSING = false, PENDING = '', WANT_CHECKOUT = false, CONFIRM_T = null, CD_T = null, CD = 0;
 var SR = window.SpeechRecognition || window.webkitSpeechRecognition, REC = null, MIC = false, SPEAKING = false, REC_RUNNING = false;
 var WAKELOCK = null, EDIT_I = -1;
@@ -94,6 +97,7 @@ var WAKELOCK = null, EDIT_I = -1;
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
 function ls(k,v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v); }catch(e){ return null; } }
+AIOFF = ls('ai_off') === '1';
 function toast(t){ var el=$('toast'); el.textContent=t; el.style.display='block'; clearTimeout(toast._t); toast._t=setTimeout(function(){ el.style.display='none'; }, 3000); }
 function call(fn){
   var args=[].slice.call(arguments,1);
@@ -145,14 +149,14 @@ function draw(){
 }
 function drawNow(){
   var st = { idle:['待命中','說「'+WAKE[0]+'」開始點單'], order:['點單中','直接說品項，說「結帳」完成'], confirm:['',''], busy:['處理中…',''] }[MODE];
-  var h = '<div class="top"><h1>早安雞｜櫃台語音點餐</h1><span class="pill '+(MIC?'on':'off')+'" id="micPill">'+(MIC?'🎤 收音中':'🎤 未收音')+'</span></div><div class="wrap">';
+  var h = '<div class="top"><h1>早安雞｜櫃台語音點餐</h1><span style="display:flex;gap:6px"><span class="pill '+(AIOFF?'off':'on')+'" id="aiPill">'+(AIOFF?'🤖 AI 關':'🤖 AI 開')+'</span><span class="pill '+(MIC?'on':'off')+'" id="micPill">'+(MIC?'🎤 收音中':'🎤 未收音')+'</span></span></div><div class="wrap">';
   if(!MIC){
     h += '<div class="startbox"><p>'+(SR ? '每次打開這頁，請先按一下開啟麥克風和語音。開了之後就可以不用手，直接用說的。' : '這支手機的瀏覽器不支援語音辨識，請用 Chrome 開啟。下面還是可以打字點餐。')+'</p>'
       + (SR ? '<button class="start" id="bStart">🎤 開始收音</button>' : '') + '</div>';
   }
   if(MODE==='confirm') h += '<div class="status confirm"><div class="cd" id="cd">'+(CD>0?CD:'…')+'</div>確認中，即將送出<small>有錯請說「取消」或「等一下」</small></div>';
   else h += '<div class="status '+MODE+'">'+st[0]+(PARSING?'　⏳ AI 辨識中':'')+'<small>'+st[1]+'</small></div>';
-  h += '<div class="heard" id="heard"></div>';
+  h += '<div class="heard" id="heard">'+HEARD+'</div>';
   h += '<div class="row"><span class="seg"><button data-ty="外帶" class="'+(TYPE==='外帶'?'on':'')+'">外帶</button> <button data-ty="內用" class="'+(TYPE==='內用'?'on':'')+'">內用</button></span>'
      + (TYPE==='內用' ? '<input id="tbl" inputmode="numeric" placeholder="桌號" value="'+esc(TABLE)+'">' : '') + '</div>';
   h += '<div class="cart">';
@@ -171,7 +175,7 @@ function drawNow(){
   if(MENU && !MENU.aiReady) h += '<div class="warn">尚未設定 AI 金鑰，語音無法辨識品項。</div>';
   h += '<div class="typer"><input id="typed" placeholder="也可以打字點餐，例如：兩個蛋堡加蛋"><button id="bType">加入</button></div>';
   if(LAST) h += '<div class="last">上一張：<b>#'+esc(LAST.no)+'</b>　$'+LAST.total+'　'+esc(LAST.type)+'　已送出</div>';
-  h += '<div class="help">語音指令：<b>'+esc(WAKE.join('／'))+'</b> 開始點單 ・ <b>結帳</b> 唸金額後 3 秒自動送出 ・ <b>取消</b> 整張取消（結帳倒數時是停止送出）・ <b>補印</b> 上一張再印一次<br>喊項次直接改：<b>第二項刪除</b>、<b>第一項加一</b>、<b>第一項減一</b>、<b>第三項改兩份</b><br>品項可以點一下修改規格、糖度、冰塊、加購。</div>';
+  h += '<div class="help">語音指令：<b>'+esc(WAKE.join('／'))+'</b> 開始點單 ・ <b>結帳</b> 唸金額後 3 秒自動送出 ・ <b>取消</b> 整張取消（結帳倒數時是停止送出）・ <b>補印</b> 上一張再印一次<br>喊項次直接改：<b>第二項刪除</b>、<b>第一項加一</b>、<b>第一項減一</b>、<b>第三項改兩份</b><br>右上角 <b>🤖 AI 開／關</b>：關掉時只用學習表和菜單原名辨識，不花 token<br>品項可以點一下修改規格、糖度、冰塊、加購。</div>';
   h += '</div><div class="bar"><button class="b1" id="bOrder">🎤 點餐</button><button class="b2" id="bPay" '+(CART.length?'':'disabled')+'>結帳</button>'
      + '<button class="b3" id="bCancel">取消</button><button class="b4" id="bRe" '+(LAST?'':'disabled')+'>補印</button></div>';
   $('app').innerHTML = h;
@@ -180,6 +184,8 @@ function drawNow(){
 function bind(){
   if($('bStart')) $('bStart').onclick = startMic;
   $('micPill').onclick = function(){ if(MIC) stopMic(); else startMic(); };
+  $('aiPill').onclick = function(){ AIOFF = !AIOFF; ls('ai_off', AIOFF ? '1' : '0'); draw();
+    toast(AIOFF ? 'AI 已關閉：只用學習表和菜單原名辨識，對不上的會唸出來' : 'AI 已開啟：學習表對不上的句子交給 AI'); };
   document.querySelectorAll('[data-ty]').forEach(function(b){ b.onclick = function(){ TYPE = b.dataset.ty; draw(); }; });
   if($('tbl')) $('tbl').oninput = function(){ TABLE = this.value.replace(/[^0-9A-Za-z\-]/g,''); };
   document.querySelectorAll('[data-q]').forEach(function(b){ b.onclick = function(){ var x=CART[+b.dataset.q]; x.qty=Math.max(1,Math.min(50,x.qty+Number(b.dataset.d))); draw(); }; });
@@ -196,7 +202,11 @@ function bind(){
   $('bCancel').onclick = function(){ if(MODE==='confirm') cancelConfirm(); else cancelOrder(); };
   $('bRe').onclick = reprint;
 }
-function setHeard(t, final){ var el=$('heard'); if(el) el.innerHTML = t ? (final?'聽到：<b>'+esc(t)+'</b>':'聽到：'+esc(t)+'…') : ''; }
+function setHeard(t, final, via){
+  HEARD = t ? (final?'聽到：<b>'+esc(t)+'</b>':'聽到：'+esc(t)+'…') : '';
+  if(via) HEARD += ' <span class="via '+(via==='AI'?'ai':via==='學習表'?'lt':'off')+'">'+(via==='AI'?'🤖 AI':via==='學習表'?'⚡ 學習表':'⛔ AI 關閉')+'</span>';
+  var el=$('heard'); if(el) el.innerHTML = HEARD;
+}
 
 /* ---------- 修改單一品項 ---------- */
 function openEdit(i){
@@ -279,7 +289,7 @@ function onFinal(raw){
 }
 function startOrder(byVoice){
   if(MODE==='confirm' || MODE==='busy') return;
-  if(MODE!=='order'){ MODE='order'; VLOG={text:[],ai:''}; UNKNOWN=[]; beep(880); setTimeout(function(){ beep(1320); }, 150); }
+  if(MODE!=='order'){ MODE='order'; VLOG={text:[],ai:'',via:[]}; UNKNOWN=[]; beep(880); setTimeout(function(){ beep(1320); }, 150); }
   draw();
 }
 function handleOrderText(t){
@@ -338,6 +348,10 @@ function localIndexCmd(t){
   say(msgs.join('；'));
   return true;
 }
+function viaSummary(){
+  var c = {}; (VLOG.via||[]).forEach(function(v){ c[v] = (c[v]||0) + 1; });
+  var k = Object.keys(c); return k.length ? '［' + k.map(function(v){ return v + ' ' + c[v] + ' 句'; }).join('・') + '］' : '';
+}
 function ordZh(n){ var D='零一二三四五六七八九'; if(n < 10) return D[n]; if(n < 20) return '十' + (n%10 ? D[n%10] : ''); return D[Math.floor(n/10)] + '十' + (n%10 ? D[n%10] : ''); }
 function parseOp(r){
   var m;
@@ -354,8 +368,10 @@ function queueParse(t){ PENDING = PENDING ? PENDING + '，' + t : t; runParse();
 function runParse(){
   if(PARSING || !PENDING) return;
   var text = PENDING; PENDING = ''; PARSING = true; VLOG.text.push(text); draw(); setHeard(text, true);
-  call('counterParse', PW, CART, text).then(function(r){
+  call('counterParse', PW, CART, text, { noAi: AIOFF }).then(function(r){
     CART = r.items || [];
+    VLOG.via.push(r.via || 'AI'); setHeard(text, true, r.via || 'AI');
+    if(r.via === 'AI 關閉' && (r.unknown||[]).length) say('對不上：' + r.unknown.join('、'));
     if(r.type) TYPE = r.type;
     if(r.table) TABLE = r.table;
     UNKNOWN = r.unknown || [];
@@ -399,7 +415,7 @@ function submit(){
   if(MODE!=='confirm') return;
   CONFIRM_T = null; MODE = 'busy'; draw();
   var payload = { type: TYPE, table: TABLE, items: CART.map(function(x){ return { id:x.id, name:x.name, spec:x.spec, optList:x.optList||[], addons:x.addons||[], qty:x.qty, note:x.note||'' }; }),
-    voice: { text: VLOG.text.join(' ／ '), ai: VLOG.ai } };
+    voice: { text: VLOG.text.join(' ／ '), ai: viaSummary() + VLOG.ai } };
   call('counterSubmit', PW, payload).then(function(r){
     LAST = { no:r.no, row:r.row, total:r.total, type: TYPE==='內用' ? '內用'+(TABLE?' '+TABLE+'桌':'') : '外帶' };
     CART = []; UNKNOWN = []; TYPE = '外帶'; TABLE = ''; MODE = 'idle'; draw();
