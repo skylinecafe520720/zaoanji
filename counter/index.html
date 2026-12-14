@@ -24,6 +24,9 @@
   .status.confirm { background:#fff1dc; color:#8a4b00; border-color:var(--warn); }
   .status.busy { background:#e8eef8; color:#234; }
   .status .cd { font-size:44px; line-height:1.1; }
+  .cbtns { display:flex; gap:8px; margin-top:10px; }
+  .cbtns button { flex:1; padding:14px 4px; border-radius:12px; border:0; font-size:16px; font-weight:800; color:#fff; background:#8a7b6e; white-space:nowrap; }
+  .cbtns #bOk { background:#2f8f46; flex:1.4; } .cbtns #bKill { background:#c62828; }
   .heard { margin:8px 2px 0; min-height:22px; font-size:15px; color:var(--mut); }
   .heard b { color:var(--ink); }
   .heard .via { font-size:12px; padding:2px 7px; border-radius:8px; margin-left:4px; white-space:nowrap; }
@@ -91,6 +94,7 @@ var CART = [], TYPE = '外帶', TABLE = '', UNKNOWN = [], LAST = null;
 var VLOG = { text: [], ai: '', via: [] };
 var AIOFF = false, HEARD = '';
 var PARSING = false, PENDING = '', WANT_CHECKOUT = false, CONFIRM_T = null, CD_T = null, CD = 0;
+var TYPE_TS = 0, CONFIRM_AT = 0;   // TYPE_TS：最後一次在手機上改內用／外帶的時間；CONFIRM_AT：開始等確認的時間
 var SR = window.SpeechRecognition || window.webkitSpeechRecognition, REC = null, MIC = false, SPEAKING = false, REC_RUNNING = false;
 var WAKELOCK = null, EDIT_I = -1;
 
@@ -154,7 +158,8 @@ function drawNow(){
     h += '<div class="startbox"><p>'+(SR ? '每次打開這頁，請先按一下開啟麥克風和語音。開了之後就可以不用手，直接用說的。' : '這支手機的瀏覽器不支援語音辨識，請用 Chrome 開啟。下面還是可以打字點餐。')+'</p>'
       + (SR ? '<button class="start" id="bStart">🎤 開始收音</button>' : '') + '</div>';
   }
-  if(MODE==='confirm') h += '<div class="status confirm"><div class="cd" id="cd">'+(CD>0?CD:'…')+'</div>確認中，即將送出<small>有錯請說「取消」或「等一下」</small></div>';
+  if(MODE==='confirm') h += '<div class="status confirm">請跟客人確認，說「確認」送出<small>說「修改」「追加」或「取消」回到點單 ・ 「整張取消」刪掉這張 ・ 可以直接說「內用三桌」「外帶」</small>'
+    + '<div class="cbtns"><button id="bOk">✅ 確認送出</button><button id="bMod">✏️ 修改</button><button id="bKill">🗑 整張取消</button></div></div>';
   else h += '<div class="status '+MODE+'">'+st[0]+(PARSING?'　⏳ AI 辨識中':'')+'<small>'+st[1]+'</small></div>';
   h += '<div class="heard" id="heard">'+HEARD+'</div>';
   h += '<div class="row"><span class="seg"><button data-ty="外帶" class="'+(TYPE==='外帶'?'on':'')+'">外帶</button> <button data-ty="內用" class="'+(TYPE==='內用'?'on':'')+'">內用</button></span>'
@@ -175,9 +180,9 @@ function drawNow(){
   if(MENU && !MENU.aiReady) h += '<div class="warn">尚未設定 AI 金鑰，語音無法辨識品項。</div>';
   h += '<div class="typer"><input id="typed" placeholder="也可以打字點餐，例如：兩個蛋堡加蛋"><button id="bType">加入</button></div>';
   if(LAST) h += '<div class="last">上一張：<b>#'+esc(LAST.no)+'</b>　$'+LAST.total+'　'+esc(LAST.type)+'　已送出</div>';
-  h += '<div class="help">語音指令：<b>'+esc(WAKE.join('／'))+'</b> 開始點單 ・ <b>結帳</b> 唸金額後 3 秒自動送出 ・ <b>取消</b> 整張取消（結帳倒數時是停止送出）・ <b>補印</b> 上一張再印一次<br>喊項次直接改：<b>第二項刪除</b>、<b>第一項加一</b>、<b>第一項減一</b>、<b>第三項改兩份</b><br>右上角 <b>🤖 AI 開／關</b>：關掉時只用學習表和菜單原名辨識，不花 token<br>品項可以點一下修改規格、糖度、冰塊、加購。</div>';
-  h += '</div><div class="bar"><button class="b1" id="bOrder">🎤 點餐</button><button class="b2" id="bPay" '+(CART.length?'':'disabled')+'>結帳</button>'
-     + '<button class="b3" id="bCancel">取消</button><button class="b4" id="bRe" '+(LAST?'':'disabled')+'>補印</button></div>';
+  h += '<div class="help">語音指令：<b>'+esc(WAKE.join('／'))+'</b> 開始點單 ・ <b>結帳</b> 念明細和金額，等確認 ・ <b>確認</b> 送出 ・ <b>修改／追加</b> 回到點單 ・ <b>整張取消</b> ・ <b>補印</b> 上一張再印一次<br><b>內用三桌</b>、<b>外帶</b> 隨時可說（結帳後也可以）<br>喊項次直接改：<b>第二項刪除</b>、<b>第一項加一</b>、<b>第一項減一</b>、<b>第三項改兩份</b><br>右上角 <b>🤖 AI 開／關</b>：關掉時只用學習表和菜單原名辨識，不花 token<br>品項可以點一下修改規格、糖度、冰塊、加購。</div>';
+  h += '</div><div class="bar"><button class="b1" id="bOrder">🎤 點餐</button><button class="b2" id="bPay" '+(CART.length?'':'disabled')+'>'+(MODE==='confirm'?'確認送出':'結帳')+'</button>'
+     + '<button class="b3" id="bCancel">'+(MODE==='confirm'?'修改':'取消')+'</button><button class="b4" id="bRe" '+(LAST?'':'disabled')+'>補印</button></div>';
   $('app').innerHTML = h;
   bind();
 }
@@ -191,14 +196,17 @@ function bind(){
   document.querySelectorAll('[data-q]').forEach(function(b){ b.onclick = function(){ var x=CART[+b.dataset.q]; x.qty=Math.max(1,Math.min(50,x.qty+Number(b.dataset.d))); draw(); }; });
   document.querySelectorAll('[data-del]').forEach(function(b){ b.onclick = function(){ CART.splice(+b.dataset.del,1); draw(); }; });
   document.querySelectorAll('[data-ed]').forEach(function(b){ b.onclick = function(){ openEdit(+b.dataset.ed); }; });
-  $('bType').onclick = function(){ var t=$('typed').value.trim(); if(!t) return; $('typed').value=''; if(MODE==='idle') MODE='order'; handleOrderText(t); };
+  $('bType').onclick = function(){ var t=$('typed').value.trim(); if(!t) return; $('typed').value=''; if(MODE==='confirm'){ confirmCmd(t); return; } if(MODE==='busy') return; if(MODE==='idle') MODE='order'; handleOrderText(t); };
   $('typed').onkeydown = function(e){ if(e.key==='Enter' && !e.isComposing && e.keyCode!==229) $('bType').click(); };
   ['typed','tbl'].forEach(function(id){ var el = $(id); if(!el) return;
     el.addEventListener('compositionstart', function(){ COMPOSING = true; });
     el.addEventListener('compositionend', function(){ COMPOSING = false; if(DRAW_LATER){ DRAW_LATER = false; draw(); } });
     el.addEventListener('blur', function(){ if(COMPOSING){ COMPOSING = false; if(DRAW_LATER){ DRAW_LATER = false; draw(); } } }); });
   $('bOrder').onclick = function(){ if(!MIC) startMic(); startOrder(); };
-  $('bPay').onclick = function(){ if(MODE==='idle') MODE='order'; checkout(); };
+  $('bPay').onclick = function(){ if(MODE==='confirm'){ submit(); return; } if(MODE==='idle') MODE='order'; checkout(); };
+  if($('bOk')) $('bOk').onclick = submit;
+  if($('bMod')) $('bMod').onclick = cancelConfirm;
+  if($('bKill')) $('bKill').onclick = cancelOrder;
   $('bCancel').onclick = function(){ if(MODE==='confirm') cancelConfirm(); else cancelOrder(); };
   $('bRe').onclick = reprint;
 }
@@ -274,7 +282,7 @@ function beep(f){ try{ var A=beep.a=beep.a||new (window.AudioContext||window.web
 function norm(t){ return String(t||'').replace(/[\s，。,.!！?？、]/g,''); }
 function onFinal(raw){
   var t = norm(raw); if(!t || SPEAKING) return;
-  if(MODE==='confirm'){ if(/取消|等一下|等等|不對|錯了|停/.test(t)) cancelConfirm(); return; }
+  if(MODE==='confirm'){ confirmCmd(t); return; }
   if(MODE==='busy') return;
   if(/補印/.test(t)){ reprint(); return; }
   if(MODE==='idle'){
@@ -300,7 +308,30 @@ function handleOrderText(t){
   var m = t.match(/結帳|買單|結賬/);
   if(m){ var before = t.slice(0, m.index); if(before) queueParse(before); WANT_CHECKOUT = true; if(!PARSING) checkout(); return; }
   if(localIndexCmd(t)) return;
+  if(localTypeCmd(t)) return;
   queueParse(t);
+}
+
+/* ---------- 內用／外帶／桌號：整句只有這些時直接在手機上切換，不用傳雲端 ---------- */
+// 等確認時只聽這幾種，客人聊天一律不理
+function confirmCmd(t){
+  t = norm(t);
+  if(/^(確認|確認送出|確定送出)$/.test(t)) submit();
+  else if(/整張取消|全部取消|取消訂單/.test(t)) cancelOrder();
+  else if(/^(追加|修改|取消|我要追加|我要修改|要追加|要修改)$/.test(t)) cancelConfirm();
+  else if(!localTypeCmd(t)) toast('等待確認中：說「確認」送出，或「修改」回到點單');
+}
+function localTypeCmd(t){
+  var N = '([一二兩三四五六七八九十零\\d]+)', m, n;
+  if((m = new RegExp('^(?:內用)?第?' + N + '號?桌(?:內用)?$').exec(t)) || (m = new RegExp('^內用第?' + N + '號?$').exec(t))){
+    n = zhNum(m[1]); if(!(n >= 1 && n <= 99)) return false;
+    TYPE = '內用'; TABLE = String(n);
+  } else if(/^(內用|內用的|要內用|在這裡吃|這裡吃)$/.test(t)){ TYPE = '內用'; }
+  else if(/^(外帶|外帶的|帶走|要帶走|外帶喔)$/.test(t)){ TYPE = '外帶'; TABLE = ''; }
+  else return false;
+  TYPE_TS = Date.now(); setHeard(t, true); draw();
+  say(TYPE === '內用' ? '內用' + (TABLE ? ordZh(Number(TABLE)) + '桌' : '') : '外帶');
+  return true;
 }
 
 /* ---------- 喊項次直接改（不經過 AI，馬上改好） ---------- */
@@ -368,12 +399,12 @@ function queueParse(t){ PENDING = PENDING ? PENDING + '，' + t : t; runParse();
 function runParse(){
   if(PARSING || !PENDING) return;
   var text = PENDING; PENDING = ''; PARSING = true; VLOG.text.push(text); draw(); setHeard(text, true);
+  var sentAt = Date.now();
   call('counterParse', PW, CART, text, { noAi: AIOFF }).then(function(r){
     CART = r.items || [];
     VLOG.via.push(r.via || 'AI'); setHeard(text, true, r.via || 'AI');
     if(r.via === 'AI 關閉' && (r.unknown||[]).length) say('對不上：' + r.unknown.join('、'));
-    if(r.type) TYPE = r.type;
-    if(r.table) TABLE = r.table;
+    if(TYPE_TS < sentAt){ if(r.type) TYPE = r.type; if(r.table) TABLE = r.table; }   // 等雲端時又說了內用／外帶，以後說的為準
     UNKNOWN = r.unknown || [];
     VLOG.ai = CART.map(function(x){ return x.name + (extrasOf(x).length ? '（'+extrasOf(x).join('/')+'）' : '') + 'x' + x.qty; }).join('、');
   }).catch(function(e){
@@ -397,22 +428,23 @@ function checkout(){
   var bad = CART.map(function(x){ var m=missingOf(x); return m.length ? x.name+'還沒選'+m.join('和') : ''; }).filter(Boolean);
   if(bad.length){ MODE='order'; draw(); say(bad.join('，')); return; }
   if(TYPE==='內用' && $('tbl')) TABLE = $('tbl').value.replace(/[^0-9A-Za-z\-]/g,'');
-  MODE = 'confirm'; CD = 0; draw();
-  var txt = CART.map(itemSpeech).join('；') + '；' + (TYPE==='內用' ? '內用' + (TABLE ? TABLE + '桌' : '') : '外帶') + '，總共' + total() + '元';
-  say(txt, function(){
-    if(MODE!=='confirm') return;
-    CD = 3; draw();
-    CD_T = setInterval(function(){ CD--; var el=$('cd'); if(el) el.textContent = CD>0 ? CD : '送出'; if(CD<=0){ clearInterval(CD_T); CD_T=null; } }, 1000);
-    CONFIRM_T = setTimeout(submit, 3000);
-  });
+  MODE = 'confirm'; CD = 0; CONFIRM_AT = Date.now(); draw();
+  var txt = CART.map(itemSpeech).join('；') + '；' + (TYPE==='內用' ? '內用' + (TABLE ? TABLE + '桌' : '') : '外帶') + '，總共' + total() + '元，請說確認';
+  say(txt);
+  clearInterval(CD_T);
+  CD_T = setInterval(function(){                       // 超過 1 分鐘還沒送出，每分鐘提醒一次
+    if(MODE !== 'confirm'){ clearInterval(CD_T); CD_T = null; return; }
+    if(Date.now() - CONFIRM_AT >= 60000 && !SPEAKING){ CONFIRM_AT = Date.now(); beep(660); say('這張單還沒送出，總共' + total() + '元，請說確認'); }
+  }, 5000);
 }
 function cancelConfirm(){
   clearTimeout(CONFIRM_T); clearInterval(CD_T); CONFIRM_T = CD_T = null;
   if(MODE!=='confirm') return;
-  MODE = 'order'; draw(); say('好，請繼續');
+  MODE = 'order'; draw(); say('好，請說要修改的內容');
 }
 function submit(){
   if(MODE!=='confirm') return;
+  clearInterval(CD_T); CD_T = null;
   CONFIRM_T = null; MODE = 'busy'; draw();
   var payload = { type: TYPE, table: TABLE, items: CART.map(function(x){ return { id:x.id, name:x.name, spec:x.spec, optList:x.optList||[], addons:x.addons||[], qty:x.qty, note:x.note||'' }; }),
     voice: { text: VLOG.text.join(' ／ '), ai: viaSummary() + VLOG.ai } };
