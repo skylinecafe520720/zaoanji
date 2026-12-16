@@ -66,6 +66,7 @@
   .stbar .hint { width:100%; font-size:13px; color:var(--mut); }
   .stbar .hours { width:100%; display:flex; flex-wrap:wrap; gap:8px; align-items:center; border-top:1px dashed var(--line); padding-top:10px; }
   .stbar .hours b { font-size:15px; width:100%; }
+  .stbar .hours textarea { flex:1 1 0; min-width:0; font-size:16px; padding:9px 8px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--ink); font-family:inherit; resize:vertical; }
   .stbar .hours input { flex:1 1 0; min-width:0; font-size:16px; padding:9px 4px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--ink); font-family:inherit; }
   .stbar .hours button { flex:0 0 auto; min-width:0; padding:10px 18px; background:var(--main); border-color:var(--main); color:#fff; }
   @media (max-width:600px){ .stbar { margin:10px 10px 0; } .stbar .lb { width:100%; } .stbar button { min-width:calc(50% - 4px); } }
@@ -199,9 +200,18 @@ function drawState(busyKey){
       return '<button data-st="'+x[0]+'" class="'+x[0]+(x[0]===st?' on':'')+'"'+(busyKey?' disabled':'')+'>'+(busyKey===x[0]?'切換中…':x[1])+'</button>';
     }).join('') + '<div class="hint">目前：'+esc(STATE_HINT[st])+'</div>'
     + '<div class="hours"><b>營業時間</b><input type="time" id="hOpen" value="'+esc(INFO.openTime||'06:00')+'"> ～ '
-    + '<input type="time" id="hClose" value="'+esc(INFO.closeTime||'13:00')+'"><button id="hSave">儲存</button></div>';
+    + '<input type="time" id="hClose" value="'+esc(INFO.closeTime||'13:00')+'"><button id="hSave">儲存</button></div>'
+    + '<div class="hours"><b>📢 跑馬燈（外帶點餐頁，一行一則，最多 5 則；清空就不顯示）</b><textarea id="mqText" rows="2" placeholder="例如：今日推薦 鮪魚乳酪餅 $50">'+esc(INFO.marquee||'')+'</textarea><button id="mqSave">儲存</button></div>';
   el.querySelectorAll('button[data-st]').forEach(function(b){ b.onclick = function(){ setState(b.dataset.st); }; });
   $('hSave').onclick = saveHours;
+  $('mqSave').onclick = saveMarquee;
+}
+function saveMarquee(){
+  var b = $('mqSave'); b.disabled = true; b.textContent = '儲存中…';
+  call('adminSetMarquee', PW, $('mqText').value).then(function(r){
+    INFO.marquee = r; $('mqText').value = r; b.disabled = false; b.textContent = '儲存';
+    toast(r ? '跑馬燈已更新，外帶點餐頁重新整理就會看到' : '跑馬燈已清空，外帶點餐頁不再顯示');
+  }).catch(function(e){ b.disabled = false; b.textContent = '儲存'; toast('儲存失敗：' + e.message); });
 }
 function saveHours(){
   var o = $('hOpen').value, c = $('hClose').value, b = $('hSave');
