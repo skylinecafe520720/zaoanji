@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta name="theme-color" content="#2b2118">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="早安雞櫃台">
 <meta name="robots" content="noindex">
 <title>早安雞｜櫃台語音點餐</title>
 <style>
@@ -496,5 +502,6 @@ function reprint(){
 var saved = ls('admin_pw');
 if(saved){ $('app').innerHTML = '<div style="text-align:center;padding:60px;color:#8a7b6e">登入中…</div>'; login(saved); } else showLogin('');
 </script>
+<script src="../pwa.js" data-name="早安雞櫃台"></script>
 </body>
 </html>
