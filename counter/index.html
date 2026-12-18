@@ -99,7 +99,7 @@ var MODE = 'idle';            // idle 待命｜order 點單中｜confirm 結帳�
 var CART = [], TYPE = '外帶', TABLE = '', UNKNOWN = [], LAST = null;
 var VLOG = { text: [], ai: '', via: [] };
 var AIOFF = false, HEARD = '', SOCMD = true, SOLD = {}, SO_WARNED = {};
-var PARSING = false, PENDING = '', WANT_CHECKOUT = false, CONFIRM_T = null, CD_T = null, CD = 0;
+var PARSING = false, PSEQ = 0, PARSE_AT = 0, BUSY_AT = 0, PENDING = '', WANT_CHECKOUT = false, CONFIRM_T = null, CD_T = null, CD = 0;
 var TYPE_TS = 0, CONFIRM_AT = 0;   // TYPE_TS：最後一次在手機上改內用／外帶的時間；CONFIRM_AT：開始等確認的時間
 var SR = window.SpeechRecognition || window.webkitSpeechRecognition, REC = null, MIC = false, SPEAKING = false, REC_RUNNING = false;
 var WAKELOCK = null, EDIT_I = -1;
@@ -167,7 +167,7 @@ function drawNow(){
   }
   if(MODE==='confirm') h += '<div class="status confirm">請跟客人確認，說「確認」送出<small>說「修改」「追加」或「取消」回到點單 ・ 「整張取消」刪掉這張 ・ 可以直接說「內用」「外帶」</small>'
     + '<div class="cbtns"><button id="bOk">✅ 確認送出</button><button id="bMod">✏️ 修改</button><button id="bKill">🗑 整張取消</button></div></div>';
-  else h += '<div class="status '+MODE+'">'+st[0]+(PARSING?'　⏳ AI 辨識中':'')+'<small>'+st[1]+'</small></div>';
+  else h += '<div class="status '+MODE+'">'+st[0]+(MODE==='busy'?' <b class="sec" data-at="busy">'+secs(BUSY_AT)+' 秒</b>':'')+(PARSING?'　⏳ AI 辨識中 <b class="sec" data-at="parse">'+secs(PARSE_AT)+' 秒</b>':'')+'<small>'+st[1]+'</small></div>';
   h += '<div class="heard" id="heard">'+HEARD+'</div>';
   h += '<div class="row"><span class="seg"><button data-ty="外帶" class="'+(TYPE==='外帶'?'on':'')+'">外帶</button> <button data-ty="內用" class="'+(TYPE==='內用'?'on':'')+'">內用</button></span>'
      + '</div>';
@@ -426,12 +426,26 @@ function soldCmd(t){
   }).catch(function(e){ toast('設定失敗：' + e.message); say('完售設定失敗'); });
   return true;
 }
+/* ---------- 處理中顯示秒數：數字在跳 = 還在處理；數字停住 = 頁面當掉 ---------- */
+function secs(t){ return t ? Math.floor((Date.now() - t) / 1000) : 0; }
+setInterval(function(){
+  document.querySelectorAll('.sec').forEach(function(el){ el.textContent = secs(el.dataset.at === 'busy' ? BUSY_AT : PARSE_AT) + ' 秒'; });
+}, 500);
+var PARSE_LIMIT = 20000;   // 辨識超過 20 秒就放棄，回到可以繼續點餐
 function queueParse(t){ PENDING = PENDING ? PENDING + '，' + t : t; runParse(); }
 function runParse(){
   if(PARSING || !PENDING) return;
-  var text = PENDING; PENDING = ''; PARSING = true; VLOG.text.push(text); draw(); setHeard(text, true);
-  var sentAt = Date.now();
+  var text = PENDING; PENDING = ''; PARSING = true; PARSE_AT = Date.now(); VLOG.text.push(text); draw(); setHeard(text, true);
+  var sentAt = Date.now(), my = ++PSEQ;
+  var tmo = setTimeout(function(){
+    if(my !== PSEQ || !PARSING) return;
+    PSEQ++; PARSING = false; PARSE_AT = 0; WANT_CHECKOUT = false; PENDING = '';
+    UNKNOWN = [text]; draw();
+    toast('辨識超過 20 秒，已停止等待：' + text);
+    say('辨識太久，網路可能太慢，請再說一次');
+  }, PARSE_LIMIT);
   call('counterParse', PW, CART, text, { noAi: AIOFF }).then(function(r){
+    if(my !== PSEQ) return;                 // 已經超時放棄，晚到的結果不要用
     CART = r.items || [];
     VLOG.via.push(r.via || 'AI'); setHeard(text, true, r.via || 'AI');
     if(r.via === 'AI 關閉' && (r.unknown||[]).length) say('對不上：' + r.unknown.join('、'));
@@ -441,9 +455,12 @@ function runParse(){
     if(soNew.length) say(soNew.map(function(x){ return x.name; }).join('、') + '今天已完售，請確認');
     VLOG.ai = CART.map(function(x){ return x.name + (extrasOf(x).length ? '（'+extrasOf(x).join('/')+'）' : '') + 'x' + x.qty; }).join('、');
   }).catch(function(e){
+    if(my !== PSEQ) return;
     toast('辨識失敗：' + e.message); say('辨識失敗，請再說一次');
   }).then(function(){
-    PARSING = false; draw();
+    clearTimeout(tmo);
+    if(my !== PSEQ) return;
+    PARSING = false; PARSE_AT = 0; draw();
     if(PENDING) runParse();
     else if(WANT_CHECKOUT) checkout();
   });
@@ -477,7 +494,7 @@ function cancelConfirm(){
 function submit(){
   if(MODE!=='confirm') return;
   clearInterval(CD_T); CD_T = null;
-  CONFIRM_T = null; MODE = 'busy'; draw();
+  CONFIRM_T = null; MODE = 'busy'; BUSY_AT = Date.now(); draw();
   var payload = { type: TYPE, table: '', items: CART.map(function(x){ return { id:x.id, name:x.name, spec:x.spec, optList:x.optList||[], addons:x.addons||[], qty:x.qty, note:x.note||'' }; }),
     voice: { text: VLOG.text.join(' ／ '), ai: viaSummary() + VLOG.ai } };
   call('counterSubmit', PW, payload).then(function(r){
