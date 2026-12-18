@@ -27,6 +27,8 @@
   .note { font-size:13px; color:var(--mut); line-height:1.6; margin:4px 2px 10px; }
   .mic { width:100%; padding:22px; font-size:22px; font-weight:800; border:0; border-radius:16px; background:var(--ok); color:#fff; }
   .mic.rec { background:var(--bad); }
+  .mic.wait { background:#9a8f86; }
+  .live { margin-top:8px; padding:10px 12px; border-radius:10px; background:#fff; border:2px dashed var(--bad); font-size:18px; min-height:24px; }
   .typer { display:flex; gap:8px; margin-top:10px; }
   .typer input { flex:1; font-size:17px; padding:11px; border:2px solid var(--line); border-radius:10px; min-width:0; }
   .typer button { padding:10px 16px; border-radius:10px; border:0; background:var(--ink); color:#fff; font-size:16px; font-weight:700; }
@@ -93,7 +95,7 @@
 <script>
 var BASE = "https://script.google.com/macros/s/AKfycbyqKHFdCgHrHL3bkHUS9JpVOq0qM2b4fpIz4S6YEVbTZ7F_nCnlGVVzMXzBAwFS0jQJ/exec";
 var PW = '', MENU = null, BYID = {}, ITEMS = [], ALIASES = [], LOGS = [];
-var TAB = 'test', TEXT = '', RES = null, BUSY = false, ERR = '';
+var TAB = 'test', TEXT = '', RES = null, BUSY = false, ERR = '', LIVE = '', LISTEN_AT = 0, BUSY_AT = 0, TSEQ = 0, MIC_MSG = '';
 var SR = window.SpeechRecognition || window.webkitSpeechRecognition, REC = null, LISTEN = false;
 var T = null, DEL_ROW = 0;   // T：教學視窗的暫存
 
@@ -140,9 +142,12 @@ function draw(){
 function drawTest(){
   var h = '<div class="note">像在櫃台一樣說一句點餐（例如「起司蛋餅一個 大冰豆一杯」），看 AI 聽成什麼。錯了就按「教它」，存進學習表後會自動再測一次。</div>';
   if(MENU && !MENU.aiReady) h += '<div class="unk">AI 金鑰還沒設定，無法測試。</div>';
-  h += '<button class="mic '+(LISTEN?'rec':'')+'" data-a="mic">'+(LISTEN?'● 正在聽…（說完會自動停）':'🎤 按一下開始說')+'</button>';
+  h += '<button class="mic '+(LISTEN?'rec':'')+(BUSY?' wait':'')+'" data-a="mic"'+(BUSY?' disabled':'')+'>'
+     + (BUSY ? '⏳ 辨識中，請稍候' : LISTEN ? '● 聆聽中 <span class="sec" data-at="listen">'+secs(LISTEN_AT)+' 秒</span>（說完會自動停，再按一下結束）' : '🎤 按一下開始說') + '</button>';
+  if(LISTEN) h += '<div class="live" id="live">'+(LIVE ? '聽到：'+esc(LIVE) : '請開始說話…')+'</div>';
+  else if(MIC_MSG) h += '<div class="card"><div class="unk">'+esc(MIC_MSG)+'</div></div>';
   h += '<div class="typer"><input id="txt" placeholder="或直接打字，例如：漢堡蛋一個"><button data-a="type">辨識</button></div>';
-  if(BUSY) h += '<div class="card"><div class="heard">聽到：<b>'+esc(TEXT)+'</b></div><div class="meta">AI 辨識中…</div></div>';
+  if(BUSY) h += '<div class="card"><div class="heard">聽到：<b>'+esc(TEXT)+'</b></div><div class="meta">⏳ AI 辨識中 <b class="sec" data-at="busy">'+secs(BUSY_AT)+' 秒</b>（超過 20 秒會自動停止）</div></div>';
   else if(ERR) h += '<div class="card"><div class="unk">'+esc(ERR)+'</div></div>';
   else if(RES){
     h += '<div class="card"><div class="heard">聽到：<b>'+esc(TEXT)+'</b></div>'
@@ -182,21 +187,47 @@ function drawLog(){
 }
 
 /* ---------- 測試 ---------- */
+function secs(t){ return t ? Math.floor((Date.now() - t) / 1000) : 0; }
+setInterval(function(){   // 秒數在跳 = 還在處理；停住 = 頁面當掉
+  document.querySelectorAll('.sec').forEach(function(el){ el.textContent = secs(el.dataset.at === 'busy' ? BUSY_AT : LISTEN_AT) + ' 秒'; });
+}, 500);
 function runTest(text){
-  text = String(text||'').trim(); if(!text || BUSY) return;
-  TEXT = text; BUSY = true; ERR = ''; RES = null; TAB = 'test'; draw();
-  call('counterParse', PW, [], text).then(function(r){ RES = r; }).catch(function(e){ ERR = e.message; })
-    .then(function(){ BUSY = false; draw(); });
+  text = String(text||'').trim(); if(!text) return;
+  if(BUSY){ toast('上一句還在辨識，請等一下再說'); return; }
+  TEXT = text; BUSY = true; BUSY_AT = Date.now(); ERR = ''; RES = null; MIC_MSG = ''; TAB = 'test'; draw();
+  var my = ++TSEQ;
+  var tmo = setTimeout(function(){
+    if(my !== TSEQ || !BUSY) return;
+    TSEQ++; BUSY = false; ERR = '辨識超過 20 秒，網路可能太慢，請再試一次'; draw();
+  }, 20000);
+  call('counterParse', PW, [], text).then(function(r){ if(my === TSEQ) RES = r; }).catch(function(e){ if(my === TSEQ) ERR = e.message; })
+    .then(function(){ clearTimeout(tmo); if(my !== TSEQ) return; BUSY = false; draw(); });
 }
 function mic(){
   if(!SR){ toast('這個瀏覽器不支援語音辨識，請用打字或 Chrome'); return; }
   if(LISTEN){ try{ REC.stop(); }catch(e){} return; }
+  if(BUSY){ toast('上一句還在辨識，請等一下再說'); return; }
   REC = new SR(); REC.lang = 'zh-TW'; REC.continuous = false; REC.interimResults = true;
-  var got = '';
-  REC.onresult = function(ev){ var t=''; for(var i=0;i<ev.results.length;i++) t += ev.results[i][0].transcript; got = t; var inp=$('txt'); if(inp) inp.value = t; };
-  REC.onerror = function(ev){ if(ev.error==='not-allowed') toast('沒有麥克風權限，請在瀏覽器允許使用麥克風'); };
-  REC.onend = function(){ LISTEN = false; if(got) runTest(got); else draw(); };
-  LISTEN = true; draw(); try{ REC.start(); }catch(e){ LISTEN=false; draw(); }
+  var got = '', errMsg = '', rec = REC;
+  var stopT = setTimeout(function(){ try{ rec.stop(); }catch(e){} }, 10000);   // 最多聽 10 秒
+  var dead = setTimeout(function(){ if(LISTEN && REC === rec){ LISTEN = false; MIC_MSG = '語音辨識沒有回應，請再按一次說話'; draw(); } }, 15000);
+  REC.onresult = function(ev){ var t=''; for(var i=0;i<ev.results.length;i++) t += ev.results[i][0].transcript; got = t; LIVE = t;
+    var lv = $('live'); if(lv) lv.textContent = '聽到：' + t; var inp=$('txt'); if(inp) inp.value = t; };
+  REC.onerror = function(ev){
+    errMsg = { 'not-allowed':'沒有麥克風權限，請在瀏覽器允許使用麥克風', 'service-not-allowed':'沒有麥克風權限，請在瀏覽器允許使用麥克風',
+      'no-speech':'沒有聽到聲音，請靠近一點再按一次說話', 'audio-capture':'找不到麥克風，請檢查手機麥克風或權限',
+      'network':'語音辨識需要網路，請檢查網路後再試', 'aborted':'' }[ev.error];
+    if(errMsg === undefined) errMsg = '語音辨識發生問題（' + ev.error + '），請再按一次說話';
+  };
+  REC.onend = function(){
+    clearTimeout(stopT); clearTimeout(dead);
+    if(REC !== rec) return;
+    LISTEN = false; LIVE = '';
+    if(got){ MIC_MSG = ''; runTest(got); }
+    else { MIC_MSG = errMsg || '沒有聽到聲音，請再按一次說話'; draw(); }
+  };
+  LISTEN = true; LISTEN_AT = Date.now(); LIVE = ''; MIC_MSG = ''; draw();
+  try{ REC.start(); }catch(e){ clearTimeout(stopT); clearTimeout(dead); LISTEN = false; MIC_MSG = '無法開始收音，請重新整理後再試'; draw(); }
 }
 
 /* ---------- 教它（新增／修改講法） ---------- */
