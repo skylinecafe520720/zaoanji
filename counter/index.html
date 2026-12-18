@@ -290,7 +290,7 @@ function onFinal(raw){
   if(soldCmd(t)) return;
   if(MODE==='idle'){
     var w = WAKE.map(function(k){ return { k:k, i:t.indexOf(k) }; }).filter(function(o){ return o.i>=0; }).sort(function(a,b){ return a.i-b.i; })[0];
-    if(!w) return;
+    if(!w){ setHeard(t, true); var hh = $('heard'); if(hh) hh.innerHTML += ' <small style="color:#999">（待命中，不是指令）</small>'; return; }
     startOrder(true);
     var rest = t.slice(w.i + w.k.length);
     if(rest) handleOrderText(rest);
@@ -407,19 +407,16 @@ function syncSold(){
 }
 function soldCmd(t){
   if(!SOCMD || !MENU) return false;
-  var m = /^(.+?)(完售|售完|賣完了?|已經賣完)$/.exec(t), on = true;
-  if(!m){ m = /^(.+?)(恢復供應|恢復|有貨了?)$/.exec(t); on = false; }
+  // 「售完」常被聽成「收完／受完／瘦完」，一起收
+  var m = /^(.+?)(完售|售完|收完|受完|瘦完|賣完了?|已經賣完|賣光了?|售罄|沒貨了?)$/.exec(t), on = true;
+  if(!m){ m = /^(.+?)(恢復供應|恢復|有貨了?|補貨了?)$/.exec(t); on = false; }
   if(!m) return false;
-  var q = m[1].replace(/^(把|將)/, ''), all = [];
-  MENU.cats.forEach(function(c){ c.items.forEach(function(it){ all.push(it); }); });
-  var hit = all.filter(function(it){ return it.name === q; });
-  if(!hit.length){ var part = all.filter(function(it){ return it.name.indexOf(q) >= 0; }); if(part.length === 1) hit = part; }
-  setHeard(t, true);
-  if(!hit.length){ say('找不到' + q + '，請到後台設定完售'); return true; }
-  var keys = hit.map(function(it){ return it.id+'|'+it.name; });
-  call('adminSetSoldOut', PW, keys, on).then(function(r){
-    SOLD = {}; r.forEach(function(k){ SOLD[k] = 1; }); draw();
-    say(hit[0].name + (on ? '已設為完售' : '已恢復供應'));
+  var q = m[1].replace(/^(把|將)/, '');
+  setHeard(t, true); toast('設定完售中：' + q + '…');
+  call('counterSoldOut', PW, q, on).then(function(r){
+    SOLD = {}; (r.keys||[]).forEach(function(k){ SOLD[k] = 1; }); draw();
+    if(!r.names.length){ say('找不到' + q + '，請到後台設定完售'); return; }
+    say(r.names.join('、') + (on ? '已設為完售' : '已恢復供應'));
   }).catch(function(e){ toast('設定失敗：' + e.message); say('完售設定失敗'); });
   return true;
 }
