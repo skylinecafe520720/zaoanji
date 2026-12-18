@@ -69,6 +69,12 @@
   .stbar .hours b { font-size:15px; width:100%; }
   .stbar .hours textarea { flex:1 1 0; min-width:0; font-size:16px; padding:9px 8px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--ink); font-family:inherit; resize:vertical; }
   .stbar .hours input { flex:1 1 0; min-width:0; font-size:16px; padding:9px 4px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--ink); font-family:inherit; }
+  .soon { width:100%; font-size:14px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:6px; }
+  .stbar .soon .sochip { min-width:0; flex:none; padding:4px 10px; background:#666; border-color:#666; color:#fff; font-size:14px; border-radius:14px; }
+  .solist { width:100%; display:flex; flex-direction:column; gap:6px; margin-top:6px; }
+  .stbar .solist .sorow { min-width:0; width:100%; text-align:left; padding:10px; background:#fff; color:var(--ink); border-color:var(--line); }
+  .stbar .solist .sorow.on { background:#eee; color:#999; }
+  .solist small { color:#999; margin-left:8px; font-size:12px; }
   .stbar .hours button { flex:0 0 auto; min-width:0; padding:10px 18px; background:var(--main); border-color:var(--main); color:#fff; }
   @media (max-width:600px){ .stbar { margin:10px 10px 0; } .stbar .lb { width:100%; } .stbar button { min-width:calc(50% - 4px); } }
   .toast { position:fixed; right:16px; bottom:16px; background:var(--ink); color:#fff; padding:10px 14px; border-radius:10px; font-size:14px; display:none; z-index:9; }
@@ -202,10 +208,44 @@ function drawState(busyKey){
     }).join('') + '<div class="hint">目前：'+esc(STATE_HINT[st])+'</div>'
     + '<div class="hours"><b>營業時間</b><input type="time" id="hOpen" value="'+esc(INFO.openTime||'06:00')+'"> ～ '
     + '<input type="time" id="hClose" value="'+esc(INFO.closeTime||'13:00')+'"><button id="hSave">儲存</button></div>'
-    + '<div class="hours"><b>📢 跑馬燈（外帶點餐頁，一行一則，最多 5 則；清空就不顯示）</b><textarea id="mqText" rows="2" placeholder="例如：今日推薦 鮪魚乳酪餅 $50">'+esc(INFO.marquee||'')+'</textarea><button id="mqSave">儲存</button></div>';
+    + '<div class="hours"><b>📢 跑馬燈（外帶點餐頁，一行一則，最多 5 則；清空就不顯示）</b><textarea id="mqText" rows="2" placeholder="例如：今日推薦 鮪魚乳酪餅 $50">'+esc(INFO.marquee||'')+'</textarea><button id="mqSave">儲存</button></div>'
+    + '<div class="hours"><b>🚫 今日完售（客人點餐頁顯示「完售」不能點；隔天自動恢復）</b><div id="soBox" style="width:100%"></div></div>';
   el.querySelectorAll('button[data-st]').forEach(function(b){ b.onclick = function(){ setState(b.dataset.st); }; });
   $('hSave').onclick = saveHours;
   $('mqSave').onclick = saveMarquee;
+  drawSO();
+}
+/* ---------- 今日完售 ---------- */
+var SO = null, SO_Q = '', SO_IME = false;
+function drawSO(){
+  var el = $('soBox'); if(!el) return;
+  if(!SO){ el.innerHTML = '<button id="soLoad" style="background:#fff;color:var(--main)">設定完售品項</button>'; $('soLoad').onclick = loadSO; return; }
+  el.innerHTML = '<div id="soOn" class="soon"></div><input id="soQ" placeholder="搜尋品項，例如：蛋堡、奶茶" value="'+esc(SO_Q)+'" style="width:100%;flex:none"><div id="soList" class="solist"></div>';
+  var q = $('soQ');
+  q.addEventListener('compositionstart', function(){ SO_IME = true; });
+  q.addEventListener('compositionend', function(){ SO_IME = false; SO_Q = q.value; drawSOList(); });
+  q.oninput = function(){ if(!SO_IME){ SO_Q = q.value; drawSOList(); } };
+  drawSOList();
+}
+function drawSOList(){
+  if(!$('soList')) return;
+  var on = SO.filter(function(x){ return x.so; }), q = SO_Q.trim();
+  $('soOn').innerHTML = on.length ? '目前完售：' + on.map(function(x){ return '<button class="sochip" data-k="'+esc(x.key)+'">'+esc(x.name)+' ✕</button>'; }).join('') : '目前沒有完售品項';
+  var list = q ? SO.filter(function(x){ return x.name.indexOf(q)>=0 || x.cat.indexOf(q)>=0; }).slice(0, 40) : [];
+  $('soList').innerHTML = q ? (list.length ? list.map(function(x){ return '<button class="sorow'+(x.so?' on':'')+'" data-k="'+esc(x.key)+'">'+(x.so?'🚫 完售中　':'')+esc(x.name)+'<small>'+esc(x.cat)+'</small></button>'; }).join('') : '<div class="hint">找不到「'+esc(q)+'」</div>') : '<div class="hint">輸入品名搜尋，點一下就設為完售；再點一下恢復。</div>';
+  document.querySelectorAll('#soBox [data-k]').forEach(function(b){ b.onclick = function(){ toggleSO(b.dataset.k, b); }; });
+}
+function loadSO(){
+  var b = $('soLoad'); b.disabled = true; b.textContent = '載入中…';
+  call('adminSoldOut', PW).then(function(r){ SO = r; drawSO(); }).catch(function(e){ b.disabled = false; b.textContent = '設定完售品項'; toast('載入失敗：' + e.message); });
+}
+function toggleSO(k, b){
+  var x = SO.find(function(z){ return z.key === k; }); if(!x) return;
+  b.disabled = true;
+  call('adminSetSoldOut', PW, [k], !x.so).then(function(keys){
+    SO.forEach(function(z){ z.so = keys.indexOf(z.key) >= 0; }); drawSOList();
+    toast(x.so ? x.name + ' 已設為完售' : x.name + ' 已恢復供應');
+  }).catch(function(e){ b.disabled = false; toast('設定失敗：' + e.message); });
 }
 function saveMarquee(){
   var b = $('mqSave'); b.disabled = true; b.textContent = '儲存中…';
