@@ -92,7 +92,7 @@ var PW = '', MENU = null, BYID = {}, WAKE = ['點餐'];
 var MODE = 'idle';            // idle 待命｜order 點單中｜confirm 結帳確認｜busy 送出中
 var CART = [], TYPE = '外帶', TABLE = '', UNKNOWN = [], LAST = null;
 var VLOG = { text: [], ai: '', via: [] };
-var AIOFF = false, HEARD = '';
+var AIOFF = false, HEARD = '', SOCMD = true, SOLD = {}, SO_WARNED = {};
 var PARSING = false, PENDING = '', WANT_CHECKOUT = false, CONFIRM_T = null, CD_T = null, CD = 0;
 var TYPE_TS = 0, CONFIRM_AT = 0;   // TYPE_TS：最後一次在手機上改內用／外帶的時間；CONFIRM_AT：開始等確認的時間
 var SR = window.SpeechRecognition || window.webkitSpeechRecognition, REC = null, MIC = false, SPEAKING = false, REC_RUNNING = false;
@@ -101,7 +101,7 @@ var WAKELOCK = null, EDIT_I = -1;
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
 function ls(k,v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v); }catch(e){ return null; } }
-AIOFF = ls('ai_off') === '1';
+AIOFF = ls('ai_off') === '1'; SOCMD = ls('so_cmd') !== '0';
 function toast(t){ var el=$('toast'); el.textContent=t; el.style.display='block'; clearTimeout(toast._t); toast._t=setTimeout(function(){ el.style.display='none'; }, 3000); }
 function call(fn){
   var args=[].slice.call(arguments,1);
@@ -122,8 +122,9 @@ function login(pw){
   var b=$('go'); if(b){ b.disabled=true; b.textContent='登入中…'; }
   call('counterInit', pw).then(function(m){
     PW = pw; ls('admin_pw', pw); MENU = m; WAKE = (m.wake && m.wake.length) ? m.wake : ['點餐'];
-    BYID = {}; m.cats.forEach(function(c){ c.items.forEach(function(it){ BYID[it.id] = it; }); });
+    BYID = {}; SOLD = {}; m.cats.forEach(function(c){ c.items.forEach(function(it){ BYID[it.id] = it; if(it.so) SOLD[it.id+'|'+it.name] = 1; }); });
     draw();
+    if(!login.t) login.t = setInterval(syncSold, 60000);   // 每分鐘同步一次今日完售（後台改的也會跟上）
   }).catch(function(e){ showLogin(e.message); });
 }
 
@@ -153,7 +154,7 @@ function draw(){
 }
 function drawNow(){
   var st = { idle:['待命中','說「'+WAKE[0]+'」開始點單'], order:['點單中','直接說品項，說「結帳」完成'], confirm:['',''], busy:['處理中…',''] }[MODE];
-  var h = '<div class="top"><h1>早安雞｜櫃台語音點餐</h1><span style="display:flex;gap:6px"><span class="pill '+(AIOFF?'off':'on')+'" id="aiPill">'+(AIOFF?'🤖 AI 關':'🤖 AI 開')+'</span><span class="pill '+(MIC?'on':'off')+'" id="micPill">'+(MIC?'🎤 收音中':'🎤 未收音')+'</span></span></div><div class="wrap">';
+  var h = '<div class="top"><h1>早安雞｜櫃台語音點餐</h1><span style="display:flex;gap:6px"><span class="pill '+(AIOFF?'off':'on')+'" id="aiPill">'+(AIOFF?'🤖 AI 關':'🤖 AI 開')+'</span><span class="pill '+(SOCMD?'on':'off')+'" id="soPill">'+(SOCMD?'🚫 完售指令 開':'🚫 完售指令 關')+'</span><span class="pill '+(MIC?'on':'off')+'" id="micPill">'+(MIC?'🎤 收音中':'🎤 未收音')+'</span></span></div><div class="wrap">';
   if(!MIC){
     h += '<div class="startbox"><p>'+(SR ? '每次打開這頁，請先按一下開啟麥克風和語音。開了之後就可以不用手，直接用說的。' : '這支手機的瀏覽器不支援語音辨識，請用 Chrome 開啟。下面還是可以打字點餐。')+'</p>'
       + (SR ? '<button class="start" id="bStart">🎤 開始收音</button>' : '') + '</div>';
@@ -168,7 +169,7 @@ function drawNow(){
   if(!CART.length) h += '<div class="empty">購物車是空的<br><small>說「'+esc(WAKE[0])+'」再說品項，例如：兩個蛋堡加蛋、一杯中杯奶茶去冰</small></div>';
   CART.forEach(function(x,i){
     var miss = missingOf(x), ex = extrasOf(x);
-    h += '<div class="it'+(FLASH===i?' flash':'')+'"><div class="no">'+(i+1)+'</div><div data-ed="'+i+'"><div class="nm">'+esc(x.name)+'</div>'
+    h += '<div class="it'+(FLASH===i?' flash':'')+'"><div class="no">'+(i+1)+'</div><div data-ed="'+i+'"><div class="nm">'+esc(x.name)+(SOLD[x.id+'|'+x.name]?' <span class="miss" style="background:#666">今日完售</span>':'')+'</div>'
        + (ex.length ? '<div class="ex">'+esc(ex.join(' / '))+'</div>' : '')
        + miss.map(function(m){ return '<span class="miss">請選'+esc(m)+'</span>'; }).join('')
        + (x.note ? '<div class="nt">※'+esc(x.note)+'</div>' : '') + '</div>'
@@ -180,7 +181,7 @@ function drawNow(){
   if(MENU && !MENU.aiReady) h += '<div class="warn">尚未設定 AI 金鑰，語音無法辨識品項。</div>';
   h += '<div class="typer"><input id="typed" placeholder="也可以打字點餐，例如：兩個蛋堡加蛋"><button id="bType">加入</button></div>';
   if(LAST) h += '<div class="last">上一張：<b>#'+esc(LAST.no)+'</b>　$'+LAST.total+'　'+esc(LAST.type)+'　已送出</div>';
-  h += '<div class="help">語音指令：<b>'+esc(WAKE.join('／'))+'</b> 開始點單 ・ <b>結帳</b> 念明細和金額，等確認 ・ <b>確認</b> 送出 ・ <b>修改／追加</b> 回到點單 ・ <b>整張取消</b> ・ <b>補印</b> 上一張再印一次<br><b>內用</b>、<b>外帶</b> 隨時可說（結帳後也可以）<br>喊項次直接改：<b>第二項刪除</b>、<b>第一項加一</b>、<b>第一項減一</b>、<b>第三項改兩份</b><br>右上角 <b>🤖 AI 開／關</b>：關掉時只用學習表和菜單原名辨識，不花 token<br>品項可以點一下修改規格、糖度、冰塊、加購。</div>';
+  h += '<div class="help">語音指令：<b>'+esc(WAKE.join('／'))+'</b> 開始點單 ・ <b>結帳</b> 念明細和金額，等確認 ・ <b>確認</b> 送出 ・ <b>修改／追加</b> 回到點單 ・ <b>整張取消</b> ・ <b>補印</b> 上一張再印一次<br><b>內用</b>、<b>外帶</b> 隨時可說（結帳後也可以）<br>'+(SOCMD?'<b>蛋堡完售</b>、<b>蛋堡恢復</b> 設定今日完售（客人點餐頁會顯示完售）<br>':'')+'喊項次直接改：<b>第二項刪除</b>、<b>第一項加一</b>、<b>第一項減一</b>、<b>第三項改兩份</b><br>右上角 <b>🤖 AI 開／關</b>：關掉時只用學習表和菜單原名辨識，不花 token<br>品項可以點一下修改規格、糖度、冰塊、加購。</div>';
   h += '</div><div class="bar"><button class="b1" id="bOrder">🎤 點餐</button><button class="b2" id="bPay" '+(CART.length?'':'disabled')+'>'+(MODE==='confirm'?'確認送出':'結帳')+'</button>'
      + '<button class="b3" id="bCancel">'+(MODE==='confirm'?'修改':'取消')+'</button><button class="b4" id="bRe" '+(LAST?'':'disabled')+'>補印</button></div>';
   $('app').innerHTML = h;
@@ -189,6 +190,8 @@ function drawNow(){
 function bind(){
   if($('bStart')) $('bStart').onclick = startMic;
   $('micPill').onclick = function(){ if(MIC) stopMic(); else startMic(); };
+  $('soPill').onclick = function(){ SOCMD = !SOCMD; ls('so_cmd', SOCMD ? '1' : '0'); draw();
+    toast(SOCMD ? '完售指令已開啟：說「蛋堡完售」「蛋堡恢復」' : '完售指令已關閉：說「完售」「恢復」不會改設定'); };
   $('aiPill').onclick = function(){ AIOFF = !AIOFF; ls('ai_off', AIOFF ? '1' : '0'); draw();
     toast(AIOFF ? 'AI 已關閉：只用學習表和菜單原名辨識，對不上的會唸出來' : 'AI 已開啟：學習表對不上的句子交給 AI'); };
   document.querySelectorAll('[data-ty]').forEach(function(b){ b.onclick = function(){ TYPE = b.dataset.ty; draw(); }; });
@@ -284,6 +287,7 @@ function onFinal(raw){
   if(MODE==='confirm'){ confirmCmd(t); return; }
   if(MODE==='busy') return;
   if(/補印/.test(t)){ reprint(); return; }
+  if(soldCmd(t)) return;
   if(MODE==='idle'){
     var w = WAKE.map(function(k){ return { k:k, i:t.indexOf(k) }; }).filter(function(o){ return o.i>=0; }).sort(function(a,b){ return a.i-b.i; })[0];
     if(!w) return;
@@ -296,13 +300,14 @@ function onFinal(raw){
 }
 function startOrder(byVoice){
   if(MODE==='confirm' || MODE==='busy') return;
-  if(MODE!=='order'){ MODE='order'; VLOG={text:[],ai:'',via:[]}; UNKNOWN=[]; beep(880); setTimeout(function(){ beep(1320); }, 150); }
+  if(MODE!=='order'){ MODE='order'; VLOG={text:[],ai:'',via:[]}; UNKNOWN=[]; SO_WARNED={}; beep(880); setTimeout(function(){ beep(1320); }, 150); }
   draw();
 }
 function handleOrderText(t){
   t = norm(t);
   WAKE.forEach(function(k){ t = t.split(k).join(''); });
   if(!t) return;
+  if(soldCmd(t)) return;
   if(/^(整張取消|全部取消|取消訂單|取消|不要了|算了)$/.test(t) || /整張取消|全部取消|取消訂單/.test(t)){ cancelOrder(); return; }
   var m = t.match(/結帳|買單|結賬/);
   if(m){ var before = t.slice(0, m.index); if(before) queueParse(before); WANT_CHECKOUT = true; if(!PARSING) checkout(); return; }
@@ -395,6 +400,29 @@ function parseOp(r){
 }
 
 /* ---------- AI 解析（排隊，一次一個） ---------- */
+/* ---------- 今日完售：說「蛋堡完售」「蛋堡恢復」（右上角可關閉） ---------- */
+function syncSold(){
+  if(!PW) return;
+  call('soldOutList', PW).then(function(keys){ SOLD = {}; keys.forEach(function(k){ SOLD[k] = 1; }); draw(); }).catch(function(){});
+}
+function soldCmd(t){
+  if(!SOCMD || !MENU) return false;
+  var m = /^(.+?)(完售|售完|賣完了?|已經賣完)$/.exec(t), on = true;
+  if(!m){ m = /^(.+?)(恢復供應|恢復|有貨了?)$/.exec(t); on = false; }
+  if(!m) return false;
+  var q = m[1].replace(/^(把|將)/, ''), all = [];
+  MENU.cats.forEach(function(c){ c.items.forEach(function(it){ all.push(it); }); });
+  var hit = all.filter(function(it){ return it.name === q; });
+  if(!hit.length){ var part = all.filter(function(it){ return it.name.indexOf(q) >= 0; }); if(part.length === 1) hit = part; }
+  setHeard(t, true);
+  if(!hit.length){ say('找不到' + q + '，請到後台設定完售'); return true; }
+  var keys = hit.map(function(it){ return it.id+'|'+it.name; });
+  call('adminSetSoldOut', PW, keys, on).then(function(r){
+    SOLD = {}; r.forEach(function(k){ SOLD[k] = 1; }); draw();
+    say(hit[0].name + (on ? '已設為完售' : '已恢復供應'));
+  }).catch(function(e){ toast('設定失敗：' + e.message); say('完售設定失敗'); });
+  return true;
+}
 function queueParse(t){ PENDING = PENDING ? PENDING + '，' + t : t; runParse(); }
 function runParse(){
   if(PARSING || !PENDING) return;
@@ -406,6 +434,8 @@ function runParse(){
     if(r.via === 'AI 關閉' && (r.unknown||[]).length) say('對不上：' + r.unknown.join('、'));
     if(TYPE_TS < sentAt){ if(r.type) TYPE = r.type; }   // 等雲端時又說了內用／外帶，以後說的為準
     UNKNOWN = r.unknown || [];
+    var soNew = CART.filter(function(x){ var k = x.id+'|'+x.name; if(!SOLD[k] || SO_WARNED[k]) return false; SO_WARNED[k] = 1; return true; });
+    if(soNew.length) say(soNew.map(function(x){ return x.name; }).join('、') + '今天已完售，請確認');
     VLOG.ai = CART.map(function(x){ return x.name + (extrasOf(x).length ? '（'+extrasOf(x).join('/')+'）' : '') + 'x' + x.qty; }).join('、');
   }).catch(function(e){
     toast('辨識失敗：' + e.message); say('辨識失敗，請再說一次');
