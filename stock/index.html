@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#2b2118">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="早安雞庫存">
+<meta name="robots" content="noindex">
+<title>早安雞｜庫存管理</title>
+<style>
+  :root { --main:#c65911; --ink:#2b2118; --mut:#8a7b6e; --line:#eadfd5; --bg:#f7f2ed; --ok:#2f8f46; --bad:#c62828; --blue:#3b5b8a; --stk:#1f6f8b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif; color:var(--ink); background:var(--bg); padding-bottom:40px; }
+  button, input, select { font-family:inherit; }
+  button { cursor:pointer; }
+  .top { background:var(--ink); color:#fff; padding:10px 14px; position:sticky; top:0; z-index:5; }
+  .top h1 { font-size:17px; margin:0 0 8px; }
+  .tabs { display:flex; gap:6px; }
+  .tabs button { flex:1; padding:9px 4px; border-radius:10px; border:0; background:#4a3d33; color:#ddd; font-size:15px; font-weight:700; }
+  .tabs button.on { background:var(--stk); color:#fff; }
+  .wrap { max-width:720px; margin:0 auto; padding:12px; }
+  .note { font-size:13px; color:var(--mut); line-height:1.6; margin:2px 2px 10px; }
+  .mode { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .mode button { padding:14px; border-radius:14px; border:3px solid var(--line); background:#fff; font-size:20px; font-weight:900; color:#999; }
+  .mode .in.on { border-color:var(--ok); background:#e3f3e6; color:var(--ok); }
+  .mode .out.on { border-color:var(--bad); background:#fde8e8; color:var(--bad); }
+  .big { width:100%; margin-top:12px; padding:22px; font-size:22px; font-weight:900; border:0; border-radius:16px; color:#fff; background:var(--stk); }
+  .row2 { display:flex; gap:8px; margin-top:10px; }
+  .row2 input { flex:1; min-width:0; font-size:17px; padding:11px; border:2px solid var(--line); border-radius:10px; }
+  .row2 button { padding:10px 16px; border-radius:10px; border:0; background:var(--ink); color:#fff; font-size:16px; font-weight:700; }
+  .chk { display:flex; align-items:center; gap:8px; margin-top:10px; font-size:15px; color:#5a4d42; }
+  .chk input { width:20px; height:20px; }
+  .card { margin-top:12px; background:#fff; border:1px solid var(--line); border-radius:14px; padding:10px 14px; }
+  .last { font-size:15px; line-height:1.6; }
+  .it { display:flex; align-items:center; gap:10px; width:100%; text-align:left; background:#fff; border:0; border-bottom:1px dashed var(--line); padding:11px 2px; color:var(--ink); }
+  .it:last-child { border-bottom:0; }
+  .it .nm { flex:1; font-size:17px; font-weight:800; }
+  .it .nm small { display:block; font-size:12px; font-weight:400; color:var(--mut); margin-top:2px; }
+  .it .q { font-size:18px; font-weight:900; white-space:nowrap; }
+  .it.low .q { color:var(--bad); }
+  .lowtag { font-size:11px; font-weight:800; background:#fde8e8; color:var(--bad); padding:2px 6px; border-radius:6px; margin-left:6px; vertical-align:middle; }
+  .flt { display:flex; gap:8px; align-items:center; }
+  .flt input[type=search] { flex:1; min-width:0; font-size:16px; padding:10px; border:2px solid var(--line); border-radius:10px; }
+  .addbtn { width:100%; margin-top:10px; padding:13px; font-size:17px; font-weight:800; border:2px dashed var(--stk); border-radius:12px; background:#fff; color:var(--stk); }
+  .sum { display:flex; justify-content:space-between; align-items:center; font-size:16px; padding:6px 0; border-bottom:1px dashed var(--line); }
+  .sum:last-child { border-bottom:0; }
+  .sum b { font-size:18px; }
+  .lg { padding:9px 0; border-bottom:1px dashed var(--line); font-size:14px; }
+  .lg:last-child { border-bottom:0; }
+  .lg .t { color:var(--mut); font-size:12px; }
+  .lg .x { font-size:16px; font-weight:800; margin:2px 0; }
+  .lg .in { color:var(--ok); } .lg .out { color:var(--bad); }
+  .empty { padding:24px; text-align:center; color:var(--mut); }
+  .mask { position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; align-items:flex-end; justify-content:center; z-index:9; }
+  .mask.show { display:flex; }
+  .sheet { background:#fff; width:100%; max-width:720px; border-radius:18px 18px 0 0; padding:16px 16px 24px; max-height:92vh; overflow:auto; }
+  .sheet h3 { margin:0 0 2px; font-size:21px; }
+  .sub { font-size:14px; color:var(--mut); }
+  .sec { margin-top:14px; }
+  .sec .t { font-size:14px; color:var(--mut); margin-bottom:6px; }
+  .fld { width:100%; font-size:17px; padding:11px; border:2px solid var(--line); border-radius:10px; background:#fff; }
+  .qty { display:grid; grid-template-columns:64px 1fr 64px; gap:8px; }
+  .qty button { font-size:28px; font-weight:900; border:2px solid var(--line); background:#fff; border-radius:12px; color:var(--ink); }
+  .qty input { text-align:center; font-size:28px; font-weight:900; padding:10px; border:2px solid var(--line); border-radius:12px; min-width:0; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { padding:7px 11px; border-radius:9px; border:2px solid var(--line); background:#fff; font-size:15px; color:var(--ink); }
+  .chip.on { border-color:var(--stk); background:#e1eff4; color:var(--stk); font-weight:700; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .amt { margin-top:8px; font-size:15px; color:#5a4d42; }
+  .btns { display:flex; gap:8px; margin-top:16px; }
+  .btns button { flex:1; padding:15px 6px; border-radius:12px; border:0; font-size:18px; font-weight:800; color:#fff; }
+  .bgray { background:#8a7b6e; } .bin { background:var(--ok); } .bout { background:var(--bad); } .bstk { background:var(--stk); }
+  .bdel { background:#fff!important; color:var(--bad)!important; border:2px solid var(--bad)!important; flex:0 0 auto!important; padding:15px 14px!important; }
+  .bdel.sure { background:var(--bad)!important; color:#fff!important; }
+  .sm { padding:7px 11px; border-radius:9px; border:2px solid var(--line); background:#fff; font-size:14px; font-weight:700; color:var(--ink); }
+  .warn { margin-top:10px; padding:10px 12px; border-radius:10px; background:#fff3cd; color:#5c4100; font-size:14px; line-height:1.5; }
+  #scanMask { position:fixed; inset:0; background:#000; z-index:20; display:none; flex-direction:column; }
+  #scanMask.show { display:flex; }
+  #reader { flex:1; width:100%; overflow:hidden; }
+  #reader video { object-fit:cover; }
+  .scanbar { padding:14px; display:flex; flex-direction:column; gap:8px; background:#111; color:#fff; }
+  .scanbar .msg { font-size:15px; text-align:center; min-height:22px; }
+  .scanbar button { padding:14px; border-radius:12px; border:0; font-size:18px; font-weight:800; background:#fff; color:#111; }
+  .login { max-width:340px; margin:80px auto; background:#fff; padding:24px; border-radius:14px; border:1px solid var(--line); }
+  .login input { width:100%; padding:12px; font-size:18px; border:1px solid var(--line); border-radius:10px; margin:12px 0; }
+  .login button { width:100%; padding:14px; font-size:18px; font-weight:800; background:var(--stk); color:#fff; border:0; border-radius:12px; }
+  .err { color:var(--bad); font-size:14px; min-height:1.2em; }
+  .lbl { max-height:260px; overflow:auto; border:1px solid var(--line); border-radius:10px; margin-top:6px; }
+  .lbl label { display:flex; align-items:center; gap:10px; padding:9px 10px; border-bottom:1px solid #f3ece5; font-size:16px; }
+  .lbl label:last-child { border-bottom:0; }
+  .lbl input[type=checkbox] { width:20px; height:20px; }
+  .lbl small { color:var(--mut); margin-left:auto; }
+  #printArea { display:none; }
+  @media print {
+    @page { size:A4; margin:8mm; }
+    body { background:#fff !important; padding:0 !important; }
+    body > *:not(#printArea) { display:none !important; }
+    #printArea { display:grid !important; grid-template-columns:repeat(3, 1fr); gap:0; }
+    .pl { height:37mm; border:1px dashed #bbb; display:flex; align-items:center; gap:2mm; padding:2mm 3mm; box-sizing:border-box; break-inside:avoid; overflow:hidden; }
+    .pl img { width:30mm; height:30mm; flex:0 0 auto; }
+    .pl b { display:block; font-size:13pt; line-height:1.2; word-break:break-all; }
+    .pl span { display:block; font-size:9pt; color:#444; margin-top:1mm; }
+  }
+  .toast { position:fixed; left:50%; transform:translateX(-50%); bottom:30px; background:var(--ink); color:#fff; padding:10px 16px; border-radius:10px; font-size:15px; display:none; z-index:30; max-width:90%; text-align:center; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="mask" id="mS"><div class="sheet" id="sh"></div></div>
+<div id="scanMask"><div id="reader"></div><div class="scanbar"><div class="msg" id="scanMsg">把 QR Code 或條碼放在框框裡</div><button id="scanStop">取消</button></div></div>
+<div class="toast" id="toast"></div>
+<datalist id="vlist"></datalist>
+<div id="printArea"></div>
+<script>
+var BASE = "https://script.google.com/macros/s/AKfycbyqKHFdCgHrHL3bkHUS9JpVOq0qM2b4fpIz4S6YEVbTZ7F_nCnlGVVzMXzBAwFS0jQJ/exec";
+var SCAN_LIB = 'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js';
+var QR_LIB = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
+var IS_ANDROID = /Android/i.test(navigator.userAgent);
+var UNITS = ['個','顆','包','盒','箱','條','片','瓶','罐','袋','公斤','公克','公升'];
+var PW = '', ITEMS = [], VENDORS = [], TAB = 'scan', MODE = 'in', Q = '', LOWONLY = false, LOG = null, LAST = '', S = null, BUSY = false;
+var CONT = true;
+
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function ls(k,v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v); }catch(e){ return null; } }
+function toast(t, ms){ var el=$('toast'); el.innerHTML=t; el.style.display='block'; clearTimeout(toast._t); toast._t=setTimeout(function(){ el.style.display='none'; }, ms||2600); }
+function call(fn){
+  var args=[].slice.call(arguments,1);
+  return fetch(BASE, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify({fn:fn, args:args}) })
+    .then(function(r){ if(!r.ok) throw new Error('伺服器回應 '+r.status); return r.json(); })
+    .then(function(j){ if(!j.ok) throw new Error(j.error||'發生錯誤'); return j.data; });
+}
+function n2(v){ var n = Math.round(Number(v)*100)/100; return isFinite(n) ? n : 0; }
+function fmt(n){ n = n2(n); return (n % 1 ? n.toFixed(2).replace(/0$/,'') : String(n)); }
+function money(n){ return '$' + Math.round(n2(n)).toLocaleString(); }
+function isLow(it){ return it.safety > 0 && it.qty <= it.safety; }
+function setVendors(){ $('vlist').innerHTML = VENDORS.map(function(v){ return '<option value="'+esc(v)+'">'; }).join(''); }
+function beep(){ try{ navigator.vibrate && navigator.vibrate(80); var a = new (window.AudioContext||window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 1500; g.gain.value = .15; o.connect(g); g.connect(a.destination); o.start(); setTimeout(function(){ o.stop(); a.close(); }, 120); }catch(e){} }
+
+/* ---------- 登入 ---------- */
+function showLogin(err){
+  $('app').innerHTML = '<div class="login"><h2 style="margin:0">庫存管理</h2><div style="color:var(--mut);font-size:14px">請輸入後台密碼（和出單後台同一組）</div>'
+    + '<input id="pw" type="password"><div class="err">'+esc(err||'')+'</div><button id="go">登入</button></div>';
+  var saved = ls('admin_pw'); if(saved) $('pw').value = saved;
+  $('go').onclick = function(){ login($('pw').value); };
+  $('pw').onkeydown = function(e){ if(e.key==='Enter') login($('pw').value); };
+}
+function login(pw){
+  var b=$('go'); if(b){ b.disabled=true; b.textContent='登入中…'; }
+  call('stockList', pw).then(function(m){ PW = pw; ls('admin_pw', pw); ITEMS = m.items||[]; VENDORS = m.vendors||[]; setVendors(); MODE = ls('stk_mode')==='out' ? 'out' : 'in'; CONT = ls('stk_cont')!=='0'; draw(); })
+    .catch(function(e){ showLogin(e.message); });
+}
+
+/* ---------- 畫面 ---------- */
+function draw(){
+  var low = ITEMS.filter(isLow).length;
+  var h = '<div class="top"><h1>📦 庫存管理</h1><div class="tabs">'
+    + [['scan','掃描'],['list','庫存 '+ITEMS.length+(low?'（⚠️'+low+'）':'')],['log','記錄']].map(function(t){ return '<button data-tab="'+t[0]+'" class="'+(TAB===t[0]?'on':'')+'">'+t[1]+'</button>'; }).join('')
+    + '</div></div><div class="wrap">';
+  if(TAB==='scan') h += drawScan(); else if(TAB==='list') h += drawList(); else h += drawLog();
+  $('app').innerHTML = h + '</div>';
+  var q = $('q'); if(q){ var comp=false; q.addEventListener('compositionstart',function(){comp=true;}); q.addEventListener('compositionend',function(){comp=false;Q=q.value;redraw('q');}); q.addEventListener('input',function(e){ if(!comp&&!e.isComposing){Q=q.value;redraw('q');} }); }
+  var mc = $('man'); if(mc) mc.onkeydown = function(e){ if(e.key==='Enter' && !e.isComposing && e.keyCode!==229) manual(); };
+  var ms = $('mon'); if(ms) ms.onchange = function(){ loadLog(ms.value); };
+}
+function redraw(id){ var el=$(id), pos = el ? el.selectionStart : 0; draw(); el=$(id); if(el){ el.focus(); try{ el.setSelectionRange(pos,pos); }catch(e){} } }
+function drawScan(){
+  var h = '<div class="mode"><button class="in '+(MODE==='in'?'on':'')+'" data-mode="in">⬇ 入庫</button><button class="out '+(MODE==='out'?'on':'')+'" data-mode="out">⬆ 出庫</button></div>';
+  h += '<button class="big" data-a="scan" style="background:'+(MODE==='in'?'var(--ok)':'var(--bad)')+'">📷 掃 QR／條碼'+(MODE==='in'?'入庫':'出庫')+'</button>';
+  h += '<label class="chk"><input type="checkbox" id="cont" '+(CONT?'checked':'')+'> 存好後自動再掃下一個</label>';
+  h += '<div class="row2"><input id="man" placeholder="沒有標籤：輸入品名或編號"><button data-a="man">找</button></div>';
+  h += '<div class="note" style="margin-top:10px">自己印的 QR 標籤和商品上原本的條碼都能掃。沒有標籤的東西，直接輸入品名入庫，系統會自動產生 QR 編號，之後到「庫存」印標籤貼上。數量可以有小數（例如 1.5 公斤）。</div>';
+  if(LAST) h += '<div class="card last">'+LAST+'</div>';
+  var low = ITEMS.filter(isLow);
+  if(low.length) h += '<div class="card"><b style="color:var(--bad)">⚠️ 低於安全庫存（'+low.length+'）</b><div style="margin-top:6px;font-size:15px;line-height:1.7">'+low.map(function(it){ return esc(it.name)+' '+fmt(it.qty)+esc(it.unit); }).join('、')+'</div></div>';
+  return h;
+}
+function drawList(){
+  var q = Q.trim(), list = ITEMS.filter(function(it){ return (!LOWONLY || isLow(it)) && (!q || it.name.indexOf(q)>=0 || it.code.indexOf(q)>=0 || it.vendor.indexOf(q)>=0); });
+  list.sort(function(a,b){ return (isLow(b)?1:0)-(isLow(a)?1:0); });
+  var h = '<div class="flt"><input type="search" id="q" placeholder="🔍 品名、編號、廠商" value="'+esc(Q)+'"><label class="chk" style="margin:0"><input type="checkbox" id="lowonly" '+(LOWONLY?'checked':'')+'>只看低庫存</label></div>';
+  h += '<div class="two"><button class="addbtn" data-a="new">＋ 新增品項</button><button class="addbtn" data-a="labels">🖨 印 QR 標籤</button></div><div class="card">';
+  if(!list.length) h += '<div class="empty">'+(ITEMS.length?'沒有符合的品項':'還沒有品項，到「掃描」入庫第一樣東西，或按上面新增')+'</div>';
+  list.forEach(function(it){
+    h += '<button class="it'+(isLow(it)?' low':'')+'" data-row="'+it.row+'"><span class="nm">'+esc(it.name)+(isLow(it)?'<span class="lowtag">要補貨</span>':'')
+      + '<small>'+(it.code?'編號 '+esc(it.code):'沒有編號')+(it.safety?'　安全庫存 '+fmt(it.safety):'')+(it.vendor?'　'+esc(it.vendor):'')+'</small></span><span class="q">'+fmt(it.qty)+' '+esc(it.unit)+'</span></button>';
+  });
+  return h + '</div>';
+}
+function drawLog(){
+  if(!LOG){ loadLog(''); return '<div class="empty">載入中…</div>'; }
+  var h = '<div class="flt"><select class="fld" id="mon">'+(LOG.months.length?LOG.months:[LOG.month]).map(function(m){ return '<option'+(m===LOG.month?' selected':'')+'>'+m+'</option>'; }).join('')+'</select></div>';
+  h += '<div class="card"><div class="sum"><span>'+esc(LOG.month)+' 進貨金額</span><b>'+money(LOG.total)+'</b></div>';
+  LOG.byVendor.forEach(function(v){ h += '<div class="sum"><span>'+esc(v.vendor)+'</span><span>'+money(v.amount)+'</span></div>'; });
+  if(!LOG.byVendor.length) h += '<div class="note" style="margin:6px 0 0">這個月還沒有記到單價的入庫</div>';
+  h += '</div><div class="card">';
+  if(!LOG.list.length) h += '<div class="empty">這個月沒有進出記錄</div>';
+  LOG.list.forEach(function(x){
+    var inn = x.type==='入庫';
+    h += '<div class="lg"><div class="t">'+esc(x.time)+'</div><div class="x"><span class="'+(inn?'in':'out')+'">'+(inn?'⬇ 入庫':'⬆ 出庫')+'</span> '+esc(x.name)+' '+(inn?'+':'')+fmt(x.qty)+esc(x.unit)+'</div>'
+      + '<div>結存 '+fmt(x.after)+esc(x.unit)+(x.amount?'　'+money(x.amount)+'（單價 '+fmt(x.price)+'）':'')+(x.vendor?'　'+esc(x.vendor):'')+(x.note?'　'+esc(x.note):'')+'</div></div>';
+  });
+  return h + '</div>';
+}
+function loadLog(m){ call('stockLog', PW, m).then(function(r){ LOG = r; if(TAB==='log') draw(); }).catch(function(e){ toast(e.message); }); }
+
+document.addEventListener('click', function(e){
+  var b = e.target.closest('#app button, #app input[type=checkbox]'); if(!b) return;
+  if(b.id==='cont'){ CONT = b.checked; ls('stk_cont', CONT?'1':'0'); return; }
+  if(b.id==='lowonly'){ LOWONLY = b.checked; draw(); return; }
+  if(b.dataset.tab){ TAB = b.dataset.tab; if(TAB==='log') LOG = null; draw(); return; }
+  if(b.dataset.mode){ MODE = b.dataset.mode; ls('stk_mode', MODE); draw(); return; }
+  var a = b.dataset.a;
+  if(a==='scan') startScan(onCode);
+  else if(a==='man') manual();
+  else if(a==='labels') openLabels([]);
+  else if(a==='new') openItem({ row:0, code:'', name:'', unit:'個', safety:0, vendor:'', note:'' }, null);
+  else if(b.dataset.row){ var it = ITEMS.find(function(x){ return x.row === +b.dataset.row; }); if(it) openPick(it); }
+});
+
+/* ---------- 掃描 ---------- */
+var SCANNER = null, SCAN_CB = null, LASTREAD = '', LASTREAD_AT = 0, SCAN_DONE = false;
+function loadLib(){
+  if(window.Html5Qrcode) return Promise.resolve();
+  return new Promise(function(ok, no){ var s = document.createElement('script'); s.src = SCAN_LIB; s.onload = ok; s.onerror = function(){ no(new Error('掃描元件載入失敗，請檢查網路')); }; document.head.appendChild(s); });
+}
+function startScan(cb){
+  SCAN_CB = cb; SCAN_DONE = false; LASTREAD = ''; $('scanMsg').textContent = '開相機中…'; $('scanMask').classList.add('show');
+  loadLib().then(function(){
+    var F = Html5QrcodeSupportedFormats;
+    SCANNER = new Html5Qrcode('reader', { verbose:false, formatsToSupport:[F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E,F.CODE_128,F.CODE_39,F.ITF,F.QR_CODE], experimentalFeatures:{ useBarCodeDetectorIfSupported:true } });
+    return SCANNER.start({ facingMode:'environment' }, { fps:12, qrbox:function(w,h){ var a = Math.floor(Math.min(w*0.86, 340)); return { width: a, height: Math.floor(Math.min(h*0.6, a*0.8)) }; } }, function(txt, res){
+      if(SCAN_DONE) return;
+      var fmtName = res && res.result && res.result.format && res.result.format.formatName || '';
+      var now = Date.now();
+      // 一維條碼要連續讀到兩次一樣的才算，避免讀錯
+      if(!/QR/.test(fmtName) && !(txt === LASTREAD && now - LASTREAD_AT < 1500)){ LASTREAD = txt; LASTREAD_AT = now; $('scanMsg').textContent = '讀到 '+txt+'，確認中…'; return; }
+      SCAN_DONE = true; beep(); stopScan().then(function(){ var f = SCAN_CB; SCAN_CB = null; f && f(String(txt).trim()); });
+    }, function(){});
+  }).then(function(){ $('scanMsg').textContent = '把 QR Code 或條碼放在框框裡'; })
+    .catch(function(err){
+      var m = String(err && (err.message||err)), tip = /Permission|NotAllowed|denied/i.test(m) ? '相機被拒絕了：請到瀏覽器（或手機設定）允許這個網站使用相機' : /NotFound|no camera|Requested device/i.test(m) ? '找不到相機' : m;
+      $('scanMsg').textContent = '⚠️ ' + tip;
+    });
+}
+function stopScan(){
+  $('scanMask').classList.remove('show');
+  var s = SCANNER; SCANNER = null;
+  if(s){ try{ return s.stop().then(function(){ try{ s.clear(); }catch(e){} }).catch(function(){}); }catch(e){} }
+  return Promise.resolve();
+}
+$('scanStop').onclick = function(){ SCAN_CB = null; stopScan(); };
+function manual(){
+  var v = String($('man').value||'').trim(); if(!v) return;
+  var it = ITEMS.find(function(x){ return x.code && x.code === v.replace(/\s+/g,''); });
+  if(it){ $('man').value=''; openMove(it); return; }
+  var hits = ITEMS.filter(function(x){ return x.name.indexOf(v)>=0; });
+  if(hits.length===1){ $('man').value=''; openMove(hits[0]); return; }
+  if(hits.length>1){ TAB='list'; Q=v; draw(); toast('找到 '+hits.length+' 個，請點選'); return; }
+  if(/^[0-9A-Za-z\-]{4,}$/.test(v)){ $('man').value=''; onCode(v); return; }
+  openItem({ row:0, code:'', name:v, unit:'個', safety:0, vendor:'', note:'' }, function(it){ openMove(it); });
+}
+function onCode(code){
+  var it = ITEMS.find(function(x){ return x.code === code.replace(/\s+/g,''); });
+  if(it) openMove(it, true);
+  else openItem({ row:0, code:code, name:'', unit:'個', safety:0, vendor:'', note:'' }, function(n){ openMove(n, true); }, true);
+}
+
+/* ---------- 入庫／出庫 ---------- */
+function openMove(it, viaScan){
+  S = { k:'move', it:it, type:MODE, viaScan:!!viaScan, qty:'1', price: it.price ? String(it.price) : '', vendor: it.vendor||'', note:'', force:false };
+  drawMove(); $('mS').classList.add('show');
+}
+function drawMove(){
+  var it = S.it, inn = S.type==='in', q = n2(S.qty), after = inn ? it.qty + q : it.qty - q;
+  var h = '<h3>'+(inn?'⬇ 入庫':'⬆ 出庫')+'：'+esc(it.name)+'</h3><div class="sub">目前 '+fmt(it.qty)+' '+esc(it.unit)+(it.code?'　編號 '+esc(it.code):'')+'　<button class="sm" data-k="mlabel" style="padding:3px 8px;font-size:13px">🖨 印標籤</button></div>';
+  h += '<div class="sec"><div class="t">數量（'+esc(it.unit)+'）</div><div class="qty"><button data-k="minus">−</button><input id="mQty" type="number" inputmode="decimal" step="any" min="0" value="'+esc(S.qty)+'"><button data-k="plus">＋</button></div></div>';
+  if(inn){
+    h += '<div class="sec two"><div><div class="t">單價（可不填）</div><input class="fld" id="mPrice" type="number" inputmode="decimal" step="any" min="0" value="'+esc(S.price)+'" placeholder="每'+esc(it.unit)+'多少錢"></div>'
+      + '<div><div class="t">廠商（可不填）</div><input class="fld" id="mVendor" list="vlist" value="'+esc(S.vendor)+'" placeholder="例如：○○食品行"></div></div>';
+    h += '<div class="amt" id="mAmt"></div>';
+  }
+  h += '<div class="sec"><div class="t">備註（可不填）</div><input class="fld" id="mNote" value="'+esc(S.note)+'" placeholder="'+(inn?'例如：發票號碼':'例如：報廢、員工餐')+'"></div>';
+  h += '<div class="amt" id="mAfter">存好後：'+fmt(after)+' '+esc(it.unit)+'</div>';
+  if(S.confirmOver) h += '<div class="warn">庫存只剩 '+fmt(S.overQty)+' '+esc(it.unit)+'，出庫後會變成負數。確定的話再按一次「確認出庫」。</div>';
+  h += '<div class="btns"><button class="bgray" data-k="close">取消</button><button class="'+(inn?'bin':'bout')+'" data-k="go"'+(BUSY?' disabled':'')+'>'+(BUSY?'儲存中…':(inn?'確認入庫':'確認出庫'))+'</button></div>';
+  $('sh').innerHTML = h;
+  var upd = function(){ var it2=S.it, q2=n2(S.qty), af = inn ? it2.qty+q2 : it2.qty-q2; $('mAfter').textContent = '存好後：'+fmt(af)+' '+it2.unit; if($('mAmt')) $('mAmt').textContent = n2(S.price)&&q2 ? '金額 '+money(n2(S.price)*q2) : ''; };
+  $('mQty').oninput = function(){ S.qty = this.value; S.confirmOver = false; upd(); };
+  if($('mPrice')){ $('mPrice').oninput = function(){ S.price = this.value; upd(); }; $('mVendor').oninput = function(){ S.vendor = this.value; }; }
+  $('mNote').oninput = function(){ S.note = this.value; };
+  upd();
+}
+function doMove(){
+  var q = n2(S.qty); if(!(q>0)){ toast('數量要大於 0'); return; }
+  BUSY = true; drawMove();
+  call('stockMove', PW, { row:S.it.row, name:S.it.name, type:S.type, qty:q, price:S.type==='in'?n2(S.price):0, vendor:S.type==='in'?String(S.vendor||'').trim():'', note:S.note, force: !!S.confirmOver })
+    .then(function(r){
+      BUSY = false; ITEMS = r.items; var it = r.item, inn = S.type==='in', again = S.viaScan;
+      if(inn && S.vendor && VENDORS.indexOf(S.vendor.trim())<0){ VENDORS.push(S.vendor.trim()); setVendors(); }
+      LAST = (inn?'✅ 已入庫 ':'✅ 已出庫 ')+'<b>'+esc(it.name)+'</b> '+(inn?'+':'−')+fmt(q)+esc(it.unit)+'，現在 <b>'+fmt(it.qty)+'</b> '+esc(it.unit)+(isLow(it)?' <span class="lowtag">要補貨</span>':'');
+      $('mS').classList.remove('show'); LOG = null; draw(); toast(LAST);
+      if(CONT && again && TAB==='scan') setTimeout(function(){ startScan(onCode); }, 600);
+    }).catch(function(e){
+      BUSY = false; var m = String(e.message||'');
+      if(/^OVER\|/.test(m)){ S.overQty = Number(m.split('|')[1]) || 0; S.confirmOver = true; drawMove(); return; }
+      drawMove(); toast(m);
+    });
+}
+
+/* ---------- QR 標籤 ---------- */
+function loadQR(){
+  if(window.qrcode) return Promise.resolve();
+  return new Promise(function(ok, no){ var s = document.createElement('script'); s.src = QR_LIB; s.onload = ok; s.onerror = function(){ no(new Error('QR 元件載入失敗，請檢查網路')); }; document.head.appendChild(s); });
+}
+function qrCanvas(text, px){
+  var q = qrcode(0, 'M'); q.addData(String(text)); q.make();
+  var n = q.getModuleCount(), cell = Math.max(1, Math.floor(px / (n + 8))), size = cell * (n + 8);
+  var c = document.createElement('canvas'); c.width = c.height = size; var g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, size, size); g.fillStyle = '#000';
+  for(var r = 0; r < n; r++) for(var k = 0; k < n; k++) if(q.isDark(r, k)) g.fillRect((k + 4) * cell, (r + 4) * cell, cell, cell);
+  return c;
+}
+function openLabels(rows){
+  S = { k:'labels', sel:{}, copies:1 };
+  rows.forEach(function(r){ S.sel[r] = true; });
+  drawLabels(); $('mS').classList.add('show');
+}
+function drawLabels(){
+  var items = ITEMS.filter(function(it){ return it.code; }), n = Object.keys(S.sel).filter(function(k){ return S.sel[k]; }).length;
+  var h = '<h3>🖨 印 QR 標籤</h3><div class="sub">勾選要印的品項，印好剪下貼在貨架、冰箱或收納盒上。掃標籤就能入庫／出庫。</div>';
+  h += '<div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap"><button class="sm" data-k="lall">全選</button><button class="sm" data-k="lnone">全不選</button><button class="sm" data-k="llow">只選要補貨的</button></div>';
+  h += '<div class="lbl">'+(items.length ? items.map(function(it){ return '<label><input type="checkbox" data-r="'+it.row+'" '+(S.sel[it.row]?'checked':'')+'>'+esc(it.name)+'<small>'+esc(it.code)+'</small></label>'; }).join('') : '<div class="empty">還沒有品項</div>')+'</div>';
+  h += '<div class="sec two"><div><div class="t">每樣印幾張</div><input class="fld" id="lCopies" type="number" inputmode="numeric" min="1" max="30" value="'+S.copies+'"></div><div><div class="t">已選</div><div style="font-size:22px;font-weight:900;padding:8px 0">'+n+' 樣</div></div></div>';
+  h += '<div class="btns"><button class="bstk" data-k="la4">📄 A4 貼紙</button><button class="bstk" data-k="l58">🧾 58mm 出單機</button></div>';
+  h += '<div class="note" style="margin-top:8px">A4：一頁 3×7 張，用手機或電腦的「列印」印出來。58mm：用出單手機的 RawBT 印（Android）。</div>';
+  h += '<div class="btns" style="margin-top:6px"><button class="bgray" data-k="close">關閉</button></div>';
+  $('sh').innerHTML = h;
+  [].forEach.call($('sh').querySelectorAll('input[data-r]'), function(cb){ cb.onchange = function(){ S.sel[cb.dataset.r] = cb.checked; drawLabels(); }; });
+  $('lCopies').oninput = function(){ S.copies = Math.max(1, Math.min(30, Math.floor(Number(this.value)) || 1)); };
+}
+function labelList(){
+  var out = [];
+  ITEMS.forEach(function(it){ if(it.code && S.sel[it.row]) for(var i = 0; i < S.copies; i++) out.push(it); });
+  return out;
+}
+function printA4(list){
+  loadQR().then(function(){
+    var cache = {};
+    $('printArea').innerHTML = list.map(function(it){
+      var src = cache[it.code] || (cache[it.code] = qrCanvas(it.code, 300).toDataURL('image/png'));
+      return '<div class="pl"><img src="'+src+'"><div><b>'+esc(it.name)+'</b><span>'+esc(it.code)+'　'+esc(it.unit)+'</span></div></div>';
+    }).join('');
+    $('mS').classList.remove('show');
+    setTimeout(function(){ window.print(); }, 300);
+  }).catch(function(e){ toast(e.message); });
+}
+function print58(list){
+  if(!IS_ANDROID){ toast('58mm 出單機要用 Android 手機（RawBT）印；iPhone 請用 A4 貼紙', 4000); return; }
+  loadQR().then(function(){
+    var W = 384, H = 190, c = document.createElement('canvas'); c.width = W; c.height = H * list.length + 20;
+    var g = c.getContext('2d'), FF = '"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif', cache = {};
+    g.fillStyle = '#fff'; g.fillRect(0, 0, W, c.height);
+    list.forEach(function(it, i){
+      var y = i * H, q = cache[it.code] || (cache[it.code] = qrCanvas(it.code, 170));
+      g.drawImage(q, 6, y + 10, 170, 170);
+      g.fillStyle = '#000'; g.textBaseline = 'top';
+      var name = it.name, fs = name.length > 6 ? 30 : 38; g.font = 'bold ' + fs + 'px ' + FF;
+      var lines = [], cur = '';
+      for(var j = 0; j < name.length; j++){ var t = cur + name[j]; if(g.measureText(t).width > W - 190 && cur){ lines.push(cur); cur = name[j]; } else cur = t; }
+      lines.push(cur); lines = lines.slice(0, 3);
+      lines.forEach(function(l, k){ g.fillText(l, 186, y + 24 + k * (fs + 6)); });
+      g.font = '22px ' + FF; g.fillText(it.code + '　' + it.unit, 186, y + 150);
+      g.strokeStyle = '#000'; g.setLineDash([6, 6]); g.beginPath(); g.moveTo(0, y + H - 1); g.lineTo(W, y + H - 1); g.stroke(); g.setLineDash([]);
+    });
+    $('mS').classList.remove('show');
+    try { window.location.href = 'rawbt:' + c.toDataURL('image/png'); } catch(e){ toast('無法開啟 RawBT：' + e.message); }
+  }).catch(function(e){ toast(e.message); });
+}
+
+/* ---------- 品項 ---------- */
+function openPick(it){
+  S = { k:'pick', it:it };
+  var h = '<h3>'+esc(it.name)+'</h3><div class="sub">目前 '+fmt(it.qty)+' '+esc(it.unit)+(it.safety?'　安全庫存 '+fmt(it.safety):'')+(it.code?'　編號 '+esc(it.code):'')+'</div>'
+    + (it.vendor||it.price ? '<div class="sub">'+(it.vendor?'廠商 '+esc(it.vendor):'')+(it.price?'　最近單價 '+fmt(it.price):'')+'</div>' : '')
+    + '<div class="btns"><button class="bin" data-k="pin">⬇ 入庫</button><button class="bout" data-k="pout">⬆ 出庫</button></div>'
+    + '<div class="btns" style="margin-top:8px"><button class="bstk" data-k="plabel">🖨 印標籤</button><button class="bstk" data-k="pedit">✏️ 修改品項</button></div>'
+    + '<div class="btns" style="margin-top:8px"><button class="bgray" data-k="close">關閉</button></div>';
+  $('sh').innerHTML = h; $('mS').classList.add('show');
+}
+function openItem(it, after, fromScan){
+  S = { k:'item', row:it.row, oldName:it.name, code:it.code||'', name:it.name||'', unit:it.unit||'個', safety: it.safety ? String(it.safety) : '', vendor:it.vendor||'', note:it.note||'', after:after, fromScan:!!fromScan, del:false };
+  drawItem(); $('mS').classList.add('show');
+}
+function drawItem(){
+  var h = '<h3>'+(S.row?'修改品項':(S.fromScan?'新條碼，建立品項':'新增品項'))+'</h3>'+(S.fromScan?'<div class="sub">這個條碼還沒建過，填好品名就會接著'+(MODE==='in'?'入庫':'出庫')+'</div>':'');
+  h += '<div class="sec"><div class="t">品名</div><input class="fld" id="iName" value="'+esc(S.name)+'" placeholder="例如：雞蛋、吐司、起司片"></div>';
+  h += '<div class="sec"><div class="t">單位</div><div class="chips">'+UNITS.map(function(u){ return '<button class="chip '+(S.unit===u?'on':'')+'" data-unit="'+u+'">'+u+'</button>'; }).join('')+'</div>'
+     + (UNITS.indexOf(S.unit)<0 ? '<input class="fld" id="iUnit" style="margin-top:8px" value="'+esc(S.unit)+'">' : '<div style="margin-top:6px"><button class="sm" data-k="unitx">其他單位</button></div>') + '</div>';
+  h += '<div class="sec two"><div><div class="t">安全庫存（低於就提醒）</div><input class="fld" id="iSafe" type="number" inputmode="decimal" step="any" min="0" value="'+esc(S.safety)+'" placeholder="例如 10"></div>'
+     + '<div><div class="t">常用廠商</div><input class="fld" id="iVendor" list="vlist" value="'+esc(S.vendor)+'"></div></div>';
+  h += '<div class="sec"><div class="t">條碼／QR 編號（商品上有條碼可以掃進來；沒有就空著，自動產生）</div><div class="row2" style="margin-top:0"><input id="iCode" value="'+esc(S.code)+'" placeholder="空著會自動產生 QR 編號"><button data-k="icode">📷 掃</button></div></div>';
+  h += '<div class="sec"><div class="t">備註</div><input class="fld" id="iNote" value="'+esc(S.note)+'" placeholder="例如：放冷藏、一箱 30 顆"></div>';
+  h += '<div class="btns">'+(S.row?'<button class="bdel'+(S.del?' sure':'')+'" data-k="idel">'+(S.del?'確定刪除？':'刪除')+'</button>':'')+'<button class="bgray" data-k="close">取消</button><button class="bstk" data-k="isave"'+(BUSY?' disabled':'')+'>'+(BUSY?'儲存中…':(S.after?'存好，接著'+(MODE==='in'?'入庫':'出庫'):'💾 儲存'))+'</button></div>';
+  $('sh').innerHTML = h;
+  [['iName','name'],['iSafe','safety'],['iVendor','vendor'],['iCode','code'],['iNote','note'],['iUnit','unit']].forEach(function(p){ var el=$(p[0]); if(el) el.oninput=function(){ S[p[1]] = el.value; }; });
+  if(!S.name) setTimeout(function(){ var n=$('iName'); n && n.focus(); }, 80);
+}
+function saveItem(){
+  var name = String(S.name||'').trim(); if(!name){ toast('請填品名'); return; }
+  BUSY = true; drawItem();
+  call('stockSaveItem', PW, { row:S.row, oldName:S.oldName, code:S.code, name:name, unit:String(S.unit||'').trim()||'個', safety:n2(S.safety), vendor:String(S.vendor||'').trim(), note:S.note })
+    .then(function(r){
+      BUSY = false; ITEMS = r.items; var it = ITEMS.find(function(x){ return x.row === r.row; }), after = S.after;
+      if(S.vendor && VENDORS.indexOf(S.vendor.trim())<0){ VENDORS.push(S.vendor.trim()); setVendors(); }
+      $('mS').classList.remove('show'); draw();
+      var auto = it && !String(S.code||'').trim();
+      toast((S.row?'已更新：':'已建立：')+esc(name)+(auto?'<br>QR 編號 '+esc(it.code)+'，可以在「庫存」點它印標籤':''), auto ? 4500 : 2600);
+      if(after && it) after(it);
+    }).catch(function(e){ BUSY = false; drawItem(); toast(esc(e.message)); });
+}
+$('sh').addEventListener('click', function(e){
+  var b = e.target.closest('button'); if(!b || !S) return; var k = b.dataset.k;
+  if(k==='close'){ $('mS').classList.remove('show'); return; }
+  if(S.k==='labels'){
+    if(k==='lall'){ ITEMS.forEach(function(it){ if(it.code) S.sel[it.row] = true; }); drawLabels(); }
+    else if(k==='lnone'){ S.sel = {}; drawLabels(); }
+    else if(k==='llow'){ S.sel = {}; ITEMS.forEach(function(it){ if(it.code && isLow(it)) S.sel[it.row] = true; }); drawLabels(); }
+    else if(k==='la4' || k==='l58'){ var list = labelList(); if(!list.length){ toast('請先勾選要印的品項'); return; } if(k==='la4') printA4(list); else print58(list); }
+    return;
+  }
+  if(S.k==='move'){
+    if(k==='minus'){ S.qty = String(Math.max(0, n2(S.qty)-1)); S.confirmOver = false; drawMove(); }
+    else if(k==='plus'){ S.qty = String(n2(S.qty)+1); S.confirmOver = false; drawMove(); }
+    else if(k==='go') doMove();
+    else if(k==='mlabel') openLabels([S.it.row]);
+  } else if(S.k==='pick'){
+    var it = S.it;
+    if(k==='pin'||k==='pout'){ MODE = k==='pin'?'in':'out'; ls('stk_mode', MODE); openMove(it); S.type = MODE; drawMove(); }
+    else if(k==='pedit') openItem(it, null);
+    else if(k==='plabel') openLabels([it.row]);
+  } else if(S.k==='item'){
+    if(b.dataset.unit){ S.unit = b.dataset.unit; drawItem(); }
+    else if(k==='unitx'){ S.unit = ''; drawItem(); var u=$('iUnit'); u && u.focus(); }
+    else if(k==='icode'){ var keep = S; $('mS').classList.remove('show'); startScan(function(code){ S = keep; S.code = code; drawItem(); $('mS').classList.add('show'); }); var t = setInterval(function(){ if(!$('scanMask').classList.contains('show')){ clearInterval(t); if(!$('mS').classList.contains('show')){ S = keep; drawItem(); $('mS').classList.add('show'); } } }, 400); }
+    else if(k==='idel'){ if(!S.del){ S.del = true; drawItem(); return; } b.disabled = true; call('stockDeleteItem', PW, S.row, S.oldName).then(function(r){ ITEMS = r.items; $('mS').classList.remove('show'); toast('已刪除：'+esc(S.oldName)); draw(); }).catch(function(err){ S.del=false; drawItem(); toast(esc(err.message)); }); }
+    else if(k==='isave') saveItem();
+  }
+});
+$('mS').addEventListener('click', function(e){ if(e.target===this) this.classList.remove('show'); });
+
+var saved = ls('admin_pw'); if(saved){ showLogin(''); login(saved); } else showLogin('');
+</script>
+<script src="../pwa.js" data-name="早安雞庫存"></script>
+</body>
+</html>
