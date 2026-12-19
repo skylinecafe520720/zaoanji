@@ -106,6 +106,14 @@
     .pl b { display:block; font-size:13pt; line-height:1.2; word-break:break-all; }
     .pl span { display:block; font-size:9pt; color:#444; margin-top:1mm; }
   }
+  .imp { width:100%; min-height:130px; font-size:15px; padding:10px; border:2px solid var(--line); border-radius:10px; font-family:inherit; }
+  .pv { margin-top:10px; max-height:300px; overflow:auto; border:1px solid var(--line); border-radius:10px; }
+  .pv div { display:flex; gap:8px; align-items:center; padding:8px 10px; border-bottom:1px solid #f3ece5; font-size:15px; }
+  .pv div:last-child { border-bottom:0; }
+  .pv .nm { flex:1; font-weight:700; }
+  .pv .nm small { display:block; font-weight:400; color:var(--mut); font-size:12px; }
+  .tg { font-size:12px; font-weight:800; padding:3px 7px; border-radius:7px; white-space:nowrap; }
+  .tg.new { background:#e1eff4; color:var(--stk); } .tg.add { background:#e3f3e6; color:var(--ok); } .tg.bad { background:#fde8e8; color:var(--bad); }
   .toast { position:fixed; left:50%; transform:translateX(-50%); bottom:30px; background:var(--ink); color:#fff; padding:10px 16px; border-radius:10px; font-size:15px; display:none; z-index:30; max-width:90%; text-align:center; }
 </style>
 </head>
@@ -120,6 +128,7 @@
 var BASE = "https://script.google.com/macros/s/AKfycbyqKHFdCgHrHL3bkHUS9JpVOq0qM2b4fpIz4S6YEVbTZ7F_nCnlGVVzMXzBAwFS0jQJ/exec";
 var SCAN_LIB = 'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js';
 var QR_LIB = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
+var XLSX_LIB = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
 var IS_ANDROID = /Android/i.test(navigator.userAgent);
 var UNITS = ['個','顆','包','盒','箱','條','片','瓶','罐','袋','公斤','公克','公升'];
 var PW = '', ITEMS = [], VENDORS = [], TAB = 'scan', MODE = 'in', Q = '', LOWONLY = false, LOG = null, LAST = '', S = null, BUSY = false;
@@ -184,7 +193,8 @@ function drawList(){
   var q = Q.trim(), list = ITEMS.filter(function(it){ return (!LOWONLY || isLow(it)) && (!q || it.name.indexOf(q)>=0 || it.code.indexOf(q)>=0 || it.vendor.indexOf(q)>=0); });
   list.sort(function(a,b){ return (isLow(b)?1:0)-(isLow(a)?1:0); });
   var h = '<div class="flt"><input type="search" id="q" placeholder="🔍 品名、編號、廠商" value="'+esc(Q)+'"><label class="chk" style="margin:0"><input type="checkbox" id="lowonly" '+(LOWONLY?'checked':'')+'>只看低庫存</label></div>';
-  h += '<div class="two"><button class="addbtn" data-a="new">＋ 新增品項</button><button class="addbtn" data-a="labels">🖨 印 QR 標籤</button></div><div class="card">';
+  h += '<div class="two"><button class="addbtn" data-a="new">＋ 新增品項</button><button class="addbtn" data-a="labels">🖨 印 QR 標籤</button></div>'
+     + '<button class="addbtn" data-a="import">📥 批量匯入（Excel／貼上）</button><div class="card">';
   if(!list.length) h += '<div class="empty">'+(ITEMS.length?'沒有符合的品項':'還沒有品項，到「掃描」入庫第一樣東西，或按上面新增')+'</div>';
   list.forEach(function(it){
     h += '<button class="it'+(isLow(it)?' low':'')+'" data-row="'+it.row+'"><span class="nm">'+esc(it.name)+(isLow(it)?'<span class="lowtag">要補貨</span>':'')
@@ -219,6 +229,7 @@ document.addEventListener('click', function(e){
   if(a==='scan') startScan(onCode);
   else if(a==='man') manual();
   else if(a==='labels') openLabels([]);
+  else if(a==='import') openImport();
   else if(a==='new') openItem({ row:0, code:'', name:'', unit:'個', safety:0, vendor:'', note:'' }, null);
   else if(b.dataset.row){ var it = ITEMS.find(function(x){ return x.row === +b.dataset.row; }); if(it) openPick(it); }
 });
@@ -311,6 +322,105 @@ function doMove(){
       if(/^OVER\|/.test(m)){ S.overQty = Number(m.split('|')[1]) || 0; S.confirmOver = true; drawMove(); return; }
       drawMove(); toast(m);
     });
+}
+
+/* ---------- 批量匯入 ---------- */
+var IMP_COLS = { name:['品名','名稱','品項','name'], unit:['單位','unit'], qty:['數量','庫存','期初','入庫數量','qty'], safety:['安全庫存','安全量','safety'], vendor:['廠商','供應商','vendor'], price:['單價','價格','最近單價','price'], code:['條碼','編號','條碼／編號','code'] };
+var IMP_ORDER = ['name','unit','qty','safety','vendor','price','code'];
+function loadXLSX(){
+  if(window.XLSX) return Promise.resolve();
+  return new Promise(function(ok, no){ var s = document.createElement('script'); s.src = XLSX_LIB; s.onload = ok; s.onerror = function(){ no(new Error('Excel 元件載入失敗，請檢查網路')); }; document.head.appendChild(s); });
+}
+function openImport(){ S = { k:'imp', text:'', rows:null }; drawImport(); $('mS').classList.add('show'); }
+function drawImport(){
+  var h = '<h3>📥 批量匯入</h3><div class="sub">一行一樣，順序：品名、單位、數量、安全庫存、廠商、單價、條碼（只有品名必填，其他可空著）。可以直接從 Excel 複製貼上，或選 Excel／CSV 檔。</div>';
+  h += '<div class="sec"><textarea class="imp" id="impText" placeholder="雞蛋, 顆, 300, 60, 大成蛋行, 4&#10;吐司, 條, 20, 5, , 45&#10;起司片, 片, 200, 50">'+esc(S.text)+'</textarea></div>';
+  h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><label class="sm" style="cursor:pointer">📄 選 Excel／CSV 檔<input type="file" id="impFile" accept=".xlsx,.xls,.csv,.txt" style="display:none"></label><button class="sm" data-k="tpl">⬇ 下載 Excel 範本</button></div>';
+  if(S.rows){
+    var n = { add:0, new:0, bad:0 }; S.rows.forEach(function(r){ n[r.st]++; });
+    h += '<div class="sub" style="margin-top:12px">預覽：新品項 <b style="color:var(--stk)">'+n.new+'</b>、加數量 <b style="color:var(--ok)">'+n.add+'</b>'+(n.bad?'、有問題 <b style="color:var(--bad)">'+n.bad+'</b>（不會匯入）':'')+'</div><div class="pv">';
+    S.rows.forEach(function(r){
+      h += '<div><span class="nm">'+esc(r.name||'（沒有品名）')+'<small>'+[r.qty?'數量 '+fmt(r.qty)+' '+esc(r.unit||(r.cur&&r.cur.unit)||''):'數量 0', r.safety?'安全庫存 '+fmt(r.safety):'', r.vendor?esc(r.vendor):'', r.price?'單價 '+fmt(r.price):'', r.code?'條碼 '+esc(r.code):''].filter(Boolean).join('　')+(r.cur?'　（現在 '+fmt(r.cur.qty)+'）':'')+'</small></span>'
+        + '<span class="tg '+(r.st==='bad'?'bad':r.st==='new'?'new':'add')+'">'+(r.st==='bad'?esc(r.err):r.st==='new'?'新品項':'加數量')+'</span></div>';
+    });
+    h += '</div>';
+  }
+  var ok = S.rows ? S.rows.filter(function(r){ return r.st!=='bad'; }).length : 0;
+  h += '<div class="btns"><button class="bgray" data-k="close">取消</button>'+(S.rows && ok ? '<button class="bstk" data-k="impgo"'+(BUSY?' disabled':'')+'>'+(BUSY?'匯入中…':'✅ 確認匯入 '+ok+' 筆')+'</button>' : '<button class="bstk" data-k="impprev">👀 預覽</button>')+'</div>';
+  $('sh').innerHTML = h;
+  $('impText').oninput = function(){ S.text = this.value; if(S.rows){ S.rows = null; drawImport(); var t=$('impText'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); } };
+  $('impFile').onchange = function(){ var f = this.files && this.files[0]; if(f) readImportFile(f); };
+}
+function num(v){ var n = Number(String(v==null?'':v).replace(/[,，$＄\s]/g,'')); return isFinite(n) ? n : NaN; }
+function tableToRows(tab){
+  tab = tab.map(function(r){ return r.map(function(c){ return String(c==null?'':c).trim(); }); }).filter(function(r){ return r.some(function(c){ return c; }); });
+  if(!tab.length) return [];
+  var head = tab[0], map = null;
+  var hit = head.map(function(c){ c = c.replace(/[（(].*$/,'').trim(); for(var k in IMP_COLS) if(IMP_COLS[k].indexOf(c)>=0) return k; return ''; });
+  if(hit.indexOf('name')>=0){ map = hit; tab = tab.slice(1); } else map = IMP_ORDER;
+  return tab.filter(function(r){ return !/^(例|範例|說明|※|（)/.test(r[0]||''); }).map(function(r){ var o = {}; map.forEach(function(k, i){ if(k && r[i]!==undefined && r[i]!=='') o[k] = r[i]; }); return o; });
+}
+function textToTable(t){
+  return String(t||'').replace(/\r/g,'').split('\n').map(function(line){
+    var sep = line.indexOf('\t')>=0 ? '\t' : /[,，]/.test(line) ? /[,，]/ : /[|｜]/.test(line) ? /[|｜]/ : /\s{2,}|\s+(?=[\d.]+(\s|$))/;
+    return line.split(sep);
+  });
+}
+function readImportFile(f){
+  if(/\.(csv|txt)$/i.test(f.name)){ var rd = new FileReader(); rd.onload = function(){ S.text = String(rd.result).replace(/^\ufeff/,''); S.rows = buildPreview(tableToRows(textToTable(S.text))); drawImport(); }; rd.readAsText(f, 'utf-8'); return; }
+  toast('讀取 Excel 中…');
+  loadXLSX().then(function(){
+    var rd = new FileReader();
+    rd.onload = function(){
+      try{
+        var wb = XLSX.read(new Uint8Array(rd.result), { type:'array' }), ws = wb.Sheets[wb.SheetNames[0]];
+        var tab = XLSX.utils.sheet_to_json(ws, { header:1, raw:false, defval:'' });
+        var rows = tableToRows(tab);
+        S.text = rows.map(function(r){ return IMP_ORDER.map(function(k){ return r[k]||''; }).join(', ').replace(/(, )+$/,''); }).join('\n');
+        S.rows = buildPreview(rows); drawImport(); toast('讀到 '+rows.length+' 筆');
+      }catch(e){ toast('Excel 讀取失敗：'+esc(e.message)); }
+    };
+    rd.readAsArrayBuffer(f);
+  }).catch(function(e){ toast(e.message); });
+}
+function buildPreview(rows){
+  var seen = {};
+  return rows.map(function(o){
+    var r = { name:String(o.name||'').trim(), unit:String(o.unit||'').trim(), code:String(o.code||'').replace(/\s+/g,''), vendor:String(o.vendor||'').trim(), qty:0, safety:0, price:0 };
+    var bad = '';
+    ['qty','safety','price'].forEach(function(k){ if(o[k]!==undefined && o[k]!==''){ var n = num(o[k]); if(isNaN(n) || n<0) bad = bad || ({qty:'數量',safety:'安全庫存',price:'單價'})[k]+'不是數字'; else r[k] = n2(n); } });
+    if(!r.name) bad = '沒有品名';
+    var cur = ITEMS.find(function(x){ return (r.code && x.code===r.code) || x.name===r.name; });
+    if(!bad && r.code && cur && cur.name!==r.name) bad = '條碼已經是「'+cur.name+'」';
+    if(!bad && r.code && cur && cur.code && cur.code!==r.code) bad = '條碼跟現有的不同';
+    r.cur = cur || null; r.st = bad ? 'bad' : (cur || seen[r.name]) ? 'add' : 'new'; r.err = bad;
+    if(!bad) seen[r.name] = 1;
+    return r;
+  });
+}
+function doImport(){
+  var rows = S.rows.filter(function(r){ return r.st!=='bad'; }).map(function(r){ return { name:r.name, unit:r.unit, qty:r.qty, safety:r.safety, vendor:r.vendor, price:r.price, code:r.code }; });
+  BUSY = true; drawImport();
+  call('stockImport', PW, rows, '批量匯入').then(function(res){
+    BUSY = false; ITEMS = res.items; LOG = null;
+    var rowsDone = res.created.concat(res.updated);
+    toast('📥 匯入完成：新增 '+res.created.length+' 樣、更新 '+res.updated.length+' 樣', 4000);
+    TAB = 'list'; draw();
+    openLabels(res.created);
+  }).catch(function(e){ BUSY = false; drawImport(); toast(esc(e.message), 6000); });
+}
+function downloadTemplate(){
+  loadXLSX().then(function(){
+    var data = [['品名','單位','數量','安全庫存','廠商','單價','條碼（可空，空著自動產生 QR 編號）'],
+      ['例：雞蛋','顆',300,60,'大成蛋行',4,''],['例：吐司','條',20,5,'',45,''],['例：起司片','片',200,50,'','',''],
+      ['（「例：」開頭的列不會匯入，從下一列開始填）','','','','','','']];
+    var ws = XLSX.utils.aoa_to_sheet(data); ws['!cols'] = [{wch:16},{wch:6},{wch:8},{wch:10},{wch:14},{wch:8},{wch:34}];
+    var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '庫存匯入');
+    var out = XLSX.write(wb, { bookType:'xlsx', type:'array' });
+    var url = URL.createObjectURL(new Blob([out], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    var a = document.createElement('a'); a.href = url; a.download = 'stock_import_template.xlsx'; document.body.appendChild(a); a.click();
+    setTimeout(function(){ URL.revokeObjectURL(url); a.remove(); }, 2000);
+  }).catch(function(e){ toast(e.message); });
 }
 
 /* ---------- QR 標籤 ---------- */
@@ -427,6 +537,12 @@ function saveItem(){
 $('sh').addEventListener('click', function(e){
   var b = e.target.closest('button'); if(!b || !S) return; var k = b.dataset.k;
   if(k==='close'){ $('mS').classList.remove('show'); return; }
+  if(S.k==='imp'){
+    if(k==='impprev'){ var rows = tableToRows(textToTable(S.text)); if(!rows.length){ toast('請先貼上資料或選檔案'); return; } S.rows = buildPreview(rows); drawImport(); }
+    else if(k==='impgo') doImport();
+    else if(k==='tpl') downloadTemplate();
+    return;
+  }
   if(S.k==='labels'){
     if(k==='lall'){ ITEMS.forEach(function(it){ if(it.code) S.sel[it.row] = true; }); drawLabels(); }
     else if(k==='lnone'){ S.sel = {}; drawLabels(); }
