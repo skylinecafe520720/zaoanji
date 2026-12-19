@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#2b2118">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="早安雞菜單">
+<meta name="robots" content="noindex">
+<title>早安雞｜菜單管理</title>
+<style>
+  :root { --main:#c65911; --ink:#2b2118; --mut:#8a7b6e; --line:#eadfd5; --bg:#f7f2ed; --ok:#2f8f46; --bad:#c62828; --blue:#3b5b8a; --hid:#6b4fa0; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif; color:var(--ink); background:var(--bg); padding-bottom:90px; }
+  button, input, select { font-family:inherit; }
+  button { cursor:pointer; }
+  .top { background:var(--ink); color:#fff; padding:10px 14px; position:sticky; top:0; z-index:5; }
+  .top h1 { font-size:17px; margin:0 0 8px; }
+  .top input { width:100%; font-size:16px; padding:9px 11px; border-radius:10px; border:0; }
+  .flt { display:flex; gap:6px; margin-top:8px; }
+  .flt button { flex:1; padding:8px 4px; border-radius:10px; border:0; background:#4a3d33; color:#ddd; font-size:14px; font-weight:700; }
+  .flt button.on { background:var(--main); color:#fff; }
+  .wrap { max-width:720px; margin:0 auto; padding:12px; }
+  .note { font-size:13px; color:var(--mut); line-height:1.6; margin:2px 2px 10px; }
+  .cat { margin-top:14px; font-size:15px; font-weight:800; color:var(--main); padding:0 4px 4px; border-bottom:2px solid var(--line); }
+  .it { display:flex; align-items:center; gap:10px; background:#fff; border:1px solid var(--line); border-radius:12px; padding:11px 12px; margin-top:8px; width:100%; text-align:left; color:var(--ink); }
+  .it .nm { flex:1; font-size:17px; font-weight:800; }
+  .it .pr { display:block; font-size:13px; font-weight:400; color:#5a4d42; margin-top:2px; }
+  .bd { font-size:12px; font-weight:800; padding:4px 8px; border-radius:8px; white-space:nowrap; }
+  .bd.on { background:#e3f3e6; color:var(--ok); } .bd.hidden { background:#ece5f7; color:var(--hid); } .bd.off { background:#eee; color:#888; }
+  .it.off .nm { color:#999; text-decoration:line-through; }
+  .empty { padding:24px; text-align:center; color:var(--mut); }
+  .add { position:fixed; left:12px; right:12px; bottom:14px; max-width:696px; margin:0 auto; padding:15px; font-size:18px; font-weight:800; border:0; border-radius:14px; background:var(--main); color:#fff; box-shadow:0 4px 14px rgba(0,0,0,.2); }
+  .mask { position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; align-items:flex-end; justify-content:center; z-index:9; }
+  .mask.show { display:flex; }
+  .sheet { background:#fff; width:100%; max-width:720px; border-radius:18px 18px 0 0; padding:16px 16px 24px; max-height:92vh; overflow:auto; }
+  .sheet h3 { margin:0 0 4px; font-size:20px; }
+  .sec { margin-top:14px; }
+  .sec .t { font-size:14px; color:var(--mut); margin-bottom:6px; }
+  .fld { width:100%; font-size:17px; padding:11px; border:2px solid var(--line); border-radius:10px; background:#fff; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; }
+  .chip { padding:9px 12px; border-radius:10px; border:2px solid var(--line); background:#fff; font-size:15px; color:var(--ink); }
+  .chip.on { border-color:var(--main); background:#fce4d6; color:var(--main); font-weight:700; }
+  .sp { display:grid; grid-template-columns:1fr 120px 44px; gap:8px; margin-top:8px; }
+  .sp input { width:100%; font-size:17px; padding:10px; border:2px solid var(--line); border-radius:10px; min-width:0; }
+  .sp button { border:2px solid var(--line); background:#fff; border-radius:10px; color:var(--bad); font-size:18px; }
+  .sm { padding:8px 12px; border-radius:9px; border:2px solid var(--line); background:#fff; font-size:14px; font-weight:700; color:var(--ink); }
+  .seg { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .seg button { padding:12px 4px; border-radius:12px; border:2px solid var(--line); background:#fff; font-size:15px; font-weight:800; color:var(--ink); line-height:1.3; }
+  .seg button small { display:block; font-size:11px; font-weight:400; color:var(--mut); }
+  .seg .on.on1 { border-color:var(--ok); background:#e3f3e6; color:var(--ok); }
+  .seg .on.on2 { border-color:var(--hid); background:#ece5f7; color:var(--hid); }
+  .seg .on.on3 { border-color:#888; background:#eee; color:#555; }
+  .ro { margin-top:14px; padding:10px 12px; background:#faf6f2; border-radius:10px; font-size:14px; color:#5a4d42; line-height:1.6; }
+  .btns { display:flex; gap:8px; margin-top:16px; }
+  .btns button { flex:1; padding:14px 6px; border-radius:12px; border:0; font-size:17px; font-weight:800; color:#fff; }
+  .bgray { background:#8a7b6e; } .bsave { background:var(--main); } .bdel { background:#fff; color:var(--bad)!important; border:2px solid var(--bad)!important; flex:0 0 auto!important; padding:14px 16px!important; }
+  .bdel.sure { background:var(--bad); color:#fff!important; }
+  .login { max-width:340px; margin:80px auto; background:#fff; padding:24px; border-radius:14px; border:1px solid var(--line); }
+  .login input { width:100%; padding:12px; font-size:18px; border:1px solid var(--line); border-radius:10px; margin:12px 0; }
+  .login button { width:100%; padding:14px; font-size:18px; font-weight:800; background:var(--main); color:#fff; border:0; border-radius:12px; }
+  .err { color:var(--bad); font-size:14px; min-height:1.2em; }
+  .toast { position:fixed; left:50%; transform:translateX(-50%); bottom:84px; background:var(--ink); color:#fff; padding:10px 16px; border-radius:10px; font-size:15px; display:none; z-index:10; max-width:90%; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="mask" id="mEdit"><div class="sheet" id="edit"></div></div>
+<div class="toast" id="toast"></div>
+<script>
+var BASE = "https://script.google.com/macros/s/AKfycbyqKHFdCgHrHL3bkHUS9JpVOq0qM2b4fpIz4S6YEVbTZ7F_nCnlGVVzMXzBAwFS0jQJ/exec";
+var PW = '', ITEMS = [], Q = '', F = 'all', E = null, DEL = false, SAVING = false;
+var ST = { on:['上架','客人和櫃台都能點'], hidden:['隱藏','只有店員點得到'], off:['下架','誰都點不到'] };
+
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function ls(k,v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v); }catch(e){ return null; } }
+function toast(t){ var el=$('toast'); el.textContent=t; el.style.display='block'; clearTimeout(toast._t); toast._t=setTimeout(function(){ el.style.display='none'; }, 3000); }
+function call(fn){
+  var args=[].slice.call(arguments,1);
+  return fetch(BASE, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify({fn:fn, args:args}) })
+    .then(function(r){ if(!r.ok) throw new Error('伺服器回應 '+r.status); return r.json(); })
+    .then(function(j){ if(!j.ok) throw new Error(j.error||'發生錯誤'); return j.data; });
+}
+function priceText(it){ return it.specs.map(function(s){ return (s.name? s.name+' ' : '')+'$'+s.price; }).join('　'); }
+function cats(){ var o=[]; ITEMS.forEach(function(it){ if(o.indexOf(it.cat)<0) o.push(it.cat); }); return o; }
+
+/* ---------- 登入 ---------- */
+function showLogin(err){
+  $('app').innerHTML = '<div class="login"><h2 style="margin:0">菜單管理</h2><div style="color:var(--mut);font-size:14px">請輸入後台密碼（和出單後台同一組）</div>'
+    + '<input id="pw" type="password"><div class="err">'+esc(err||'')+'</div><button id="go">登入</button></div>';
+  var saved = ls('admin_pw'); if(saved) $('pw').value = saved;
+  $('go').onclick = function(){ login($('pw').value); };
+  $('pw').onkeydown = function(e){ if(e.key==='Enter') login($('pw').value); };
+}
+function login(pw){
+  var b=$('go'); if(b){ b.disabled=true; b.textContent='登入中…'; }
+  call('menuAdminList', pw).then(function(m){ PW = pw; ls('admin_pw', pw); ITEMS = m.items || []; draw(); })
+    .catch(function(e){ showLogin(e.message); });
+}
+
+/* ---------- 清單 ---------- */
+function draw(){
+  var n = { all: ITEMS.length, on:0, hidden:0, off:0 }; ITEMS.forEach(function(it){ n[it.state]++; });
+  var h = '<div class="top"><h1>🍳 菜單管理</h1><input id="q" placeholder="🔍 搜尋品名或類別" value="'+esc(Q)+'">'
+    + '<div class="flt">'+[['all','全部'],['on','上架'],['hidden','隱藏'],['off','下架']].map(function(f){ return '<button data-f="'+f[0]+'" class="'+(F===f[0]?'on':'')+'">'+f[1]+' '+n[f[0]]+'</button>'; }).join('')+'</div></div><div class="wrap">';
+  h += '<div class="note">點品項就能改。存檔後客人點餐頁馬上更新；櫃台語音點餐重新打開頁面就會看到。<b style="color:var(--hid)">隱藏</b>＝客人看不到，只有櫃台、語音點餐、套餐點得到。</div>';
+  var q = Q.trim(), list = ITEMS.filter(function(it){ return (F==='all' || it.state===F) && (!q || it.name.indexOf(q)>=0 || it.cat.indexOf(q)>=0); });
+  if(!list.length) h += '<div class="empty">沒有符合的品項</div>';
+  var last = null;
+  list.forEach(function(it){
+    if(it.cat !== last){ h += '<div class="cat">'+esc(it.cat)+'</div>'; last = it.cat; }
+    h += '<button class="it '+it.state+'" data-row="'+it.row+'"><span class="nm">'+esc(it.name)+'<span class="pr">'+esc(priceText(it))+'</span></span><span class="bd '+it.state+'">'+ST[it.state][0]+'</span></button>';
+  });
+  $('app').innerHTML = h + '</div><button class="add" id="bAdd">＋ 新增品項</button>';
+  var qi = $('q'), comp = false;
+  qi.addEventListener('compositionstart', function(){ comp = true; });
+  qi.addEventListener('compositionend', function(){ comp = false; Q = qi.value; redrawList(); });
+  qi.addEventListener('input', function(e){ if(!comp && !e.isComposing){ Q = qi.value; redrawList(); } });
+}
+function redrawList(){ var pos = $('q').selectionStart; draw(); var qi=$('q'); qi.focus(); try{ qi.setSelectionRange(pos,pos); }catch(e){} }
+document.addEventListener('click', function(e){
+  var b = e.target.closest('#app button'); if(!b) return;
+  if(b.dataset.f){ F = b.dataset.f; draw(); return; }
+  if(b.id==='bAdd'){ var cs = cats(); openEdit({ row:0, cat: (Q && cs.indexOf(Q.trim())>=0) ? Q.trim() : '', name:'', specs:[{name:'',price:''}], state:'on' }); return; }
+  if(b.dataset.row){ var it = ITEMS.find(function(x){ return x.row === +b.dataset.row; }); if(it) openEdit(it); }
+});
+
+/* ---------- 編輯 ---------- */
+function openEdit(it){
+  E = { row: it.row, oldName: it.name, cat: it.cat, newCat: false, name: it.name, multi: it.specs.length>1 || !!(it.specs[0]&&it.specs[0].name),
+        specs: it.specs.map(function(s){ return { name:s.name, price:String(s.price) }; }), state: it.state, opts: it.opts||'', addons: it.addons||'' };
+  if(!E.specs.length) E.specs = [{name:'',price:''}];
+  if(!E.cat && !cats().length) E.newCat = true;
+  DEL = false; SAVING = false; drawEdit(); $('mEdit').classList.add('show');
+}
+function drawEdit(){
+  var cs = cats(), h = '<h3>'+(E.row?'修改品項':'新增品項')+'</h3>';
+  h += '<div class="sec"><div class="t">類別</div>';
+  if(E.newCat) h += '<input class="fld" id="eCat" placeholder="新類別名稱，例如：鐵板麵類" value="'+esc(E.cat)+'"><div style="margin-top:6px"><button class="sm" data-k="pickcat">選現有類別</button></div>';
+  else h += '<select class="fld" id="eCatSel">'+(E.cat?'':'<option value="">請選類別</option>')+cs.map(function(c){ return '<option'+(c===E.cat?' selected':'')+'>'+esc(c)+'</option>'; }).join('')+'</select><div style="margin-top:6px"><button class="sm" data-k="newcat">＋ 新類別</button></div>';
+  h += '</div><div class="sec"><div class="t">品名</div><input class="fld" id="eName" value="'+esc(E.name)+'" placeholder="例如：起司蛋餅"></div>';
+  h += '<div class="sec"><div class="t">價錢　<button class="sm" data-k="multi">'+(E.multi?'改成單一價錢':'有大小／多種規格')+'</button></div>';
+  if(!E.multi) h += '<div class="sp" style="grid-template-columns:1fr"><input type="number" inputmode="numeric" min="0" data-p="0" value="'+esc(E.specs[0].price)+'" placeholder="價錢，例如 35"></div>';
+  else {
+    h += '<div class="sp" style="margin-top:0;font-size:13px;color:var(--mut)"><span>規格名稱（例如 小、中、大、吐司、厚片）</span><span>價錢</span><span></span></div>';
+    E.specs.forEach(function(s,i){ h += '<div class="sp"><input data-n="'+i+'" value="'+esc(s.name)+'" placeholder="規格"><input type="number" inputmode="numeric" min="0" data-p="'+i+'" value="'+esc(s.price)+'" placeholder="$"><button data-k="rmsp" data-i="'+i+'">✕</button></div>'; });
+    h += '<div style="margin-top:8px"><button class="sm" data-k="addsp">＋ 加一個規格</button></div>';
+  }
+  h += '</div><div class="sec"><div class="t">狀態</div><div class="seg">'
+    + ['on','hidden','off'].map(function(k,i){ return '<button data-st="'+k+'" class="'+(E.state===k?'on on'+(i+1):'')+'">'+ST[k][0]+'<small>'+ST[k][1]+'</small></button>'; }).join('') + '</div></div>';
+  if(E.row && (E.opts || E.addons)) h += '<div class="ro">口味選項：'+esc(E.opts||'（無）')+'<br>加購：'+esc(E.addons||'（無）')+'<br><span style="color:var(--mut)">口味和加購請在試算表「菜單」工作表修改</span></div>';
+  if(!E.row) h += '<div class="ro">新品會排在「'+esc(E.cat||'該類別')+'」的最後面。需要口味選項或加購，存好後到試算表「菜單」工作表補上。越文、英文會自動翻譯。</div>';
+  h += '<div class="btns">'+(E.row?'<button class="bdel'+(DEL?' sure':'')+'" data-k="del">'+(DEL?'確定刪除？':'刪除')+'</button>':'')
+     + '<button class="bgray" data-k="close">取消</button><button class="bsave" data-k="save"'+(SAVING?' disabled':'')+'>'+(SAVING?'儲存中…':'💾 儲存')+'</button></div>';
+  $('edit').innerHTML = h;
+  var c=$('eCat'); if(c) c.oninput=function(){ E.cat=c.value; };
+  var cs2=$('eCatSel'); if(cs2) cs2.onchange=function(){ E.cat=cs2.value; };
+  $('eName').oninput=function(){ E.name=this.value; };
+  [].forEach.call($('edit').querySelectorAll('[data-p]'), function(inp){ inp.oninput=function(){ E.specs[+inp.dataset.p].price=inp.value; }; });
+  [].forEach.call($('edit').querySelectorAll('[data-n]'), function(inp){ inp.oninput=function(){ E.specs[+inp.dataset.n].name=inp.value; }; });
+}
+$('edit').addEventListener('click', function(e){
+  var b = e.target.closest('button'); if(!b) return; var k = b.dataset.k;
+  if(k!=='del') DEL = false;
+  if(b.dataset.st){ E.state = b.dataset.st; }
+  else if(k==='close'){ $('mEdit').classList.remove('show'); return; }
+  else if(k==='newcat'){ E.newCat = true; E.cat = ''; }
+  else if(k==='pickcat'){ E.newCat = false; E.cat = cats().indexOf(E.cat)>=0 ? E.cat : ''; }
+  else if(k==='multi'){ E.multi = !E.multi; if(E.multi){ if(E.specs.length===1 && !E.specs[0].name) E.specs = [{name:'小',price:E.specs[0].price},{name:'中',price:''},{name:'大',price:''}]; } else { E.specs = [{name:'',price:E.specs[0].price}]; } }
+  else if(k==='addsp') E.specs.push({name:'',price:''});
+  else if(k==='rmsp'){ if(E.specs.length>1) E.specs.splice(+b.dataset.i,1); }
+  else if(k==='del'){ if(!DEL){ DEL = true; } else { doDelete(b); return; } }
+  else if(k==='save'){ doSave(); return; }
+  else return;
+  drawEdit();
+});
+$('mEdit').addEventListener('click', function(e){ if(e.target===this) this.classList.remove('show'); });
+function doSave(){
+  var cat = String(E.cat||'').trim(), name = String(E.name||'').trim();
+  if(!cat){ toast('請選或填類別'); return; }
+  if(!name){ toast('請填品名'); return; }
+  var specs = E.specs.map(function(s){ return { name: E.multi ? String(s.name||'').trim() : '', price: String(s.price).trim() }; }).filter(function(s){ return s.price!=='' || s.name; });
+  if(!specs.length){ toast('請填價錢'); return; }
+  if(specs.some(function(s){ return s.price==='' || !/^\d+$/.test(s.price); })){ toast('價錢要填 0 以上的整數'); return; }
+  SAVING = true; drawEdit();
+  call('menuAdminSave', PW, { row: E.row, oldName: E.oldName, cat: cat, name: name, state: E.state,
+    specs: specs.map(function(s){ return { name: s.name, price: Number(s.price) }; }) }).then(function(r){
+    ITEMS = r.items; $('mEdit').classList.remove('show'); toast((E.row?'已更新：':'已新增：')+name+'（'+ST[E.state][0]+'）'); draw();
+  }).catch(function(err){ SAVING = false; drawEdit(); toast(err.message); });
+}
+function doDelete(b){
+  b.disabled = true; b.textContent = '刪除中…';
+  call('menuAdminDelete', PW, E.row, E.oldName).then(function(r){ ITEMS = r.items; $('mEdit').classList.remove('show'); toast('已刪除：'+E.oldName); draw(); })
+    .catch(function(err){ DEL = false; drawEdit(); toast(err.message); });
+}
+
+var saved = ls('admin_pw'); if(saved){ showLogin(''); login(saved); } else showLogin('');
+</script>
+<script src="../pwa.js" data-name="早安雞菜單"></script>
+</body>
+</html>
