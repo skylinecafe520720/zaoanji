@@ -215,7 +215,8 @@ function drawState(busyKey){
     + '<div class="hours"><b>營業時間</b><input type="time" id="hOpen" value="'+esc(INFO.openTime||'06:00')+'"> ～ '
     + '<input type="time" id="hClose" value="'+esc(INFO.closeTime||'13:00')+'"><button id="hSave">儲存</button></div>'
     + '<div class="hours"><b>📢 跑馬燈（外帶點餐頁，一行一則，最多 5 則；清空就不顯示）</b><textarea id="mqText" rows="2" placeholder="例如：今日推薦 鮪魚乳酪餅 $50">'+esc(INFO.marquee||'')+'</textarea><button id="mqSave">儲存</button></div>'
-    + '<div class="hours"><b>🚫 今日完售（客人點餐頁顯示「完售」不能點；隔天自動恢復）</b><div id="soBox" style="width:100%"></div></div>';
+    + '<div class="hours"><b>🚫 今日完售（客人點餐頁顯示「完售」不能點；隔天自動恢復）</b><div id="soBox" style="width:100%"></div></div>'
+    + '<div class="hours"><b>🍳 菜單管理（新增品項、改價錢、上架／隱藏／下架）</b><a href="menu/" style="display:inline-block;padding:8px 14px;border-radius:8px;background:#6b4fa0;color:#fff;font-weight:700;text-decoration:none">打開菜單管理 →</a></div>';
   el.querySelectorAll('button[data-st]').forEach(function(b){ b.onclick = function(){ setState(b.dataset.st); }; });
   $('hSave').onclick = saveHours;
   $('mqSave').onclick = saveMarquee;
