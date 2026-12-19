@@ -94,7 +94,7 @@
 <div class="toast" id="toast"></div>
 <script>
 var BASE = "https://script.google.com/macros/s/AKfycbyqKHFdCgHrHL3bkHUS9JpVOq0qM2b4fpIz4S6YEVbTZ7F_nCnlGVVzMXzBAwFS0jQJ/exec";
-var PW = '', MENU = null, BYID = {}, ITEMS = [], ALIASES = [], LOGS = [];
+var PW = '', MENU = null, BYID = {}, ITEMS = [], ALIASES = [], LOGS = [], COMBOS = [];
 var TAB = 'test', TEXT = '', RES = null, BUSY = false, ERR = '', LIVE = '', LISTEN_AT = 0, BUSY_AT = 0, TSEQ = 0, MIC_MSG = '';
 var SR = window.SpeechRecognition || window.webkitSpeechRecognition, REC = null, LISTEN = false;
 var T = null, DEL_ROW = 0;   // T：教學視窗的暫存
@@ -122,7 +122,7 @@ function showLogin(err){
 function login(pw){
   var b=$('go'); if(b){ b.disabled=true; b.textContent='登入中…'; }
   call('learnInit', pw).then(function(m){
-    PW = pw; ls('admin_pw', pw); MENU = m; ALIASES = m.aliases || []; LOGS = m.logs || [];
+    PW = pw; ls('admin_pw', pw); MENU = m; ALIASES = m.aliases || []; LOGS = m.logs || []; COMBOS = m.combos || [];
     BYID = {}; ITEMS = [];
     m.cats.forEach(function(c){ c.items.forEach(function(it){ it.cat = it.cat || c.name; BYID[it.id] = it; ITEMS.push(it); }); });
     draw();
@@ -133,9 +133,9 @@ function login(pw){
 function extrasOf(x){ var it=BYID[x.id]; return [it && it.specs.length>1 ? x.spec : ''].concat(x.optList||[], (x.addons||[]).map(function(a){return '＋'+a;})).filter(Boolean); }
 function draw(){
   var h = '<div class="top"><h1>🎙 語音測試與學習　<span style="font-size:13px;font-weight:400;opacity:.8">只測試，不會下單、不會印單</span></h1><div class="tabs">'
-    + [['test','測試'],['alias','學習表（'+ALIASES.length+'）'],['log','櫃台記錄']].map(function(t){ return '<button data-tab="'+t[0]+'" class="'+(TAB===t[0]?'on':'')+'">'+t[1]+'</button>'; }).join('')
+    + [['test','測試'],['alias','學習表（'+ALIASES.length+'）'],['combo','套餐（'+COMBOS.length+'）'],['log','櫃台記錄']].map(function(t){ return '<button data-tab="'+t[0]+'" class="'+(TAB===t[0]?'on':'')+'">'+t[1]+'</button>'; }).join('')
     + '</div></div><div class="wrap">';
-  if(TAB==='test') h += drawTest(); else if(TAB==='alias') h += drawAlias(); else h += drawLog();
+  if(TAB==='test') h += drawTest(); else if(TAB==='alias') h += drawAlias(); else if(TAB==='combo') h += drawCombo(); else h += drawLog();
   $('app').innerHTML = h + '</div>';
   if(TAB==='test'){ var inp=$('txt'); inp.value=TEXT; inp.onkeydown=function(e){ if(e.key==='Enter' && !e.isComposing && e.keyCode!==229) runTest(inp.value); }; }
 }
@@ -158,6 +158,8 @@ function drawTest(){
     if(RES.type || RES.table) h += '<div class="meta">'+esc(RES.type)+(RES.table?'　'+esc(RES.table)+' 桌':'')+'</div>';
     if(RES.unknown && RES.unknown.length) h += '<div class="unk">對不上：'+esc(RES.unknown.join('、'))+'</div>';
     var used = ALIASES.filter(function(a){ return a.on && a.say && TEXT.indexOf(a.say)>=0; });
+    var usedC = RES.combos && RES.combos.length ? RES.combos : COMBOS.filter(function(c){ return c.on && c.say && TEXT.replace(/\s+/g,'').toUpperCase().indexOf(c.say.toUpperCase())>=0; }).map(function(c){ return c.say; });
+    if(usedC.length) h += '<div class="meta">📦 有用到套餐：'+usedC.map(function(n){ return esc(n); }).join('、')+'</div>';
     if(used.length) h += '<div class="meta">📘 有用到學習表：'+used.map(function(a){ return esc(a.say)+' → '+esc(a.mean); }).join('、')+'</div>';
     h += '<div class="btns"><button class="bok" data-a="right">✅ 正確，加到學習表</button><button class="bteach" data-a="teach">✏️ 不對，教它</button></div>';
     h += '</div>';
@@ -176,6 +178,99 @@ function drawAlias(){
   });
   return h + '</div>';
 }
+/* ---------- 套餐 ---------- */
+function comboLines(mean){ return String(mean||'').split(/[＆&]/).map(function(x){ return x.trim(); }).filter(Boolean); }
+function drawCombo(){
+  var h = '<div class="note">設定好套餐後，櫃台說「套餐名稱」（例如「A套餐」「A套餐兩份」）就會把整組品項一次加進購物車。價錢＝各品項原價加起來，出單也是一樣一樣印。</div>';
+  h += '<button class="mic" style="padding:14px;font-size:18px;background:var(--main)" data-a="cnew">＋ 新增套餐</button><div class="card">';
+  if(!COMBOS.length) h += '<div class="empty">還沒有套餐</div>';
+  COMBOS.forEach(function(c){
+    h += '<div class="al '+(c.on?'':'off')+'"><div><div class="s">📦 '+esc(c.say)+'</div>'+comboLines(c.mean).map(function(x){ return '<div class="m">・'+esc(x)+'</div>'; }).join('')+(c.note?'<div class="n">'+esc(c.note)+'</div>':'')+'</div>'
+      + '<div class="ops"><button class="'+(c.on?'on':'')+'" data-a="ctoggle" data-row="'+c.row+'">'+(c.on?'啟用中':'已關閉')+'</button>'
+      + '<button data-a="cedit" data-row="'+c.row+'">改</button>'
+      + '<button class="'+(DEL_ROW===-c.row?'del2':'')+'" data-a="cdel" data-row="'+c.row+'">'+(DEL_ROW===-c.row?'確定刪？':'刪')+'</button></div></div>';
+  });
+  return h + '</div>';
+}
+function splitQty(x){ var m = /^(.+?)\s*[×xX*]\s*(\d+)$/.exec(x); return m ? { mean: m[1].trim(), qty: +m[2] } : { mean: x, qty: 1 }; }
+function joinCombo(rows){ return rows.map(function(r){ return r.mean + (r.qty>1 ? '×'+r.qty : ''); }).join(' ＆ '); }
+function openCombo(c){
+  T = { mode:'combo', row: c.row||0, name: c.say||'', on: c.on!==false, note: c.note||'', rows: comboLines(c.mean).map(splitQty),
+        free: false, text: c.mean||'', id: 0, spec:'', opts:[], addons:[], q:'' };
+  drawComboEdit(); $('mTeach').classList.add('show');
+}
+function drawComboEdit(){
+  var it = BYID[T.id];
+  var h = '<h3>'+(T.row?'修改套餐':'新增套餐')+'</h3>';
+  h += '<div class="sec"><div class="t">① 套餐名稱（櫃台要說的，例如「A套餐」）</div><input class="fld" id="cName" value="'+esc(T.name)+'"></div>';
+  h += '<div class="sec"><div class="t">② 套餐內容　<button class="sm" data-a="cmode">'+(T.free?'改用菜單選':'改用自己打字')+'</button></div>';
+  if(T.free){
+    h += '<textarea class="fld" id="cText" rows="3" placeholder="例如：豆漿／大／冰 ＆ 蛋堡×2 ＆ 火腿蛋餅＋加起司">'+esc(T.text)+'</textarea>'
+      + '<div class="note">每一樣用「＆」分開；要 2 份就在後面加「×2」。</div>';
+  } else {
+    h += '<div class="card" style="margin-top:0">';
+    if(!T.rows.length) h += '<div class="empty">還沒有品項，從下面選</div>';
+    T.rows.forEach(function(r, i){
+      h += '<div class="al"><div class="s" style="font-size:16px">'+esc(r.mean)+'</div><div class="ops">'
+        + '<button data-a="cminus" data-i="'+i+'">−</button><b style="min-width:30px;text-align:center;font-size:18px;align-self:center">'+r.qty+'</b><button data-a="cplus" data-i="'+i+'">＋</button>'
+        + '<button data-a="crm" data-i="'+i+'" style="color:var(--bad)">✕</button></div></div>';
+    });
+    h += '</div><div class="sec"><div class="t">加一樣品項：先搜尋點選，再選規格／冰熱／加購，按「加入」</div>';
+    h += '<input class="fld" id="tQ" value="'+esc(T.q)+'" placeholder="🔍 搜尋品項，例如：豆漿、蛋堡">';
+    h += '<div class="pick" id="tPick">'+pickHtml()+'</div>';
+    if(it){
+      if(it.specs.length>1) h += '<div class="sec"><div class="t">規格</div><div class="chips">'+it.specs.map(function(s){ return '<button class="chip '+(T.spec===s.name?'on':'')+'" data-a="spec" data-v="'+esc(s.name)+'">'+esc(s.name)+'</button>'; }).join('')+'</div></div>';
+      it.optGroups.forEach(function(g,gi){ h += '<div class="sec"><div class="t">'+optTitle(g)+'</div><div class="chips">'+g.map(function(o){ return '<button class="chip '+(T.opts[gi]===o?'on':'')+'" data-a="opt" data-g="'+gi+'" data-v="'+esc(o)+'">'+esc(o)+'</button>'; }).join('')+'</div></div>'; });
+      if(it.addons.length) h += '<div class="sec"><div class="t">加購（可複選）</div><div class="chips">'+it.addons.map(function(a){ return '<button class="chip '+(T.addons.indexOf(a.name)>=0?'on':'')+'" data-a="add" data-v="'+esc(a.name)+'">'+esc(a.name)+'</button>'; }).join('')+'</div></div>';
+      h += '<button class="mic" style="margin-top:10px;padding:12px;font-size:17px;background:var(--blue)" data-a="cadd">＋ 加入「'+esc(meanOf(T))+'」</button>';
+    }
+    h += '</div>';
+  }
+  h += '</div><div class="preview" id="cPrev"></div>';
+  h += '<div class="btns"><button class="bgray" data-a="close">取消</button><button class="bteach" data-a="csave">💾 存套餐</button></div>';
+  $('teach').innerHTML = h; updComboPrev();
+  var q=$('tQ');
+  if(q){
+    var comp = false, upd = function(){ T.q = q.value; $('tPick').innerHTML = pickHtml(); };
+    q.addEventListener('compositionstart', function(){ comp = true; });
+    q.addEventListener('compositionend', function(){ comp = false; upd(); });
+    q.addEventListener('input', function(e){ if(!comp && !e.isComposing) upd(); });
+  }
+  var ct=$('cText'); if(ct) ct.oninput=function(){ T.text=ct.value; updComboPrev(); };
+  $('cName').oninput=function(){ T.name=this.value; updComboPrev(); };
+}
+function comboContent(){ return T.free ? T.text.trim() : joinCombo(T.rows); }
+function updComboPrev(){
+  var c = comboContent();
+  $('cPrev').innerHTML = '櫃台說「<b>'+esc(T.name.trim()||'？')+'</b>」→ 加入 '+(c ? comboLines(c).map(function(x){ return '<b>'+esc(x)+'</b>'; }).join('、') : '<b>？</b>');
+}
+function comboClick(b){
+  var a=b.dataset.a, v=b.dataset.v, i=+b.dataset.i;
+  if(a==='cmode'){ if(T.free){ T.rows = comboLines(T.text).map(splitQty); } else { T.text = joinCombo(T.rows); } T.free=!T.free; }
+  else if(a==='item'){ T.id=+b.dataset.id; var it=BYID[T.id]; T.spec = it.specs.length===1?it.specs[0].name:''; T.opts=it.optGroups.map(function(){return '';}); T.addons=[]; }
+  else if(a==='spec') T.spec = T.spec===v ? '' : v;
+  else if(a==='opt'){ var g=+b.dataset.g; T.opts[g] = T.opts[g]===v ? '' : v; }
+  else if(a==='add'){ var k=T.addons.indexOf(v); if(k>=0) T.addons.splice(k,1); else T.addons.push(v); }
+  else if(a==='cadd'){ var mean = meanOf(T), ex = T.rows.find(function(r){ return r.mean===mean; });
+    if(ex) ex.qty = Math.min(50, ex.qty+1); else T.rows.push({ mean: mean, qty: 1 });
+    T.id = 0; T.q = ''; toast('已加入：'+mean); }
+  else if(a==='cplus') T.rows[i].qty = Math.min(50, T.rows[i].qty+1);
+  else if(a==='cminus'){ if(T.rows[i].qty>1) T.rows[i].qty--; }
+  else if(a==='crm') T.rows.splice(i,1);
+  else if(a==='csave'){ saveCombo(b); return; }
+  else return;
+  drawComboEdit();
+}
+function saveCombo(btn){
+  var name = T.name.trim(), mean = comboContent();
+  if(!name){ toast('請填套餐名稱'); return; }
+  if(!mean){ toast('套餐內容至少要一樣品項'); return; }
+  btn.disabled = true; btn.textContent = '儲存中…';
+  call('comboSave', PW, { row: T.row, say: name, mean: mean, on: T.on, note: T.note }).then(function(list){
+    COMBOS = list; $('mTeach').classList.remove('show'); toast('已存套餐：'+name); draw();
+  }).catch(function(e){ toast(e.message); btn.disabled=false; btn.textContent='💾 存套餐'; });
+}
+
 function drawLog(){
   var h = '<div class="note">最近 30 筆櫃台語音點餐。覺得 AI 判斷錯的，按「拿來測試」就會帶到測試頁。</div><div class="card">';
   if(!LOGS.length) h += '<div class="empty">還沒有櫃台語音記錄</div>';
@@ -189,7 +284,7 @@ function drawLog(){
 /* ---------- 測試 ---------- */
 function secs(t){ return t ? Math.floor((Date.now() - t) / 1000) : 0; }
 setInterval(function(){   // 秒數在跳 = 還在處理；停住 = 頁面當掉
-  document.querySelectorAll('.sec').forEach(function(el){ el.textContent = secs(el.dataset.at === 'busy' ? BUSY_AT : LISTEN_AT) + ' 秒'; });
+  document.querySelectorAll('[data-at]').forEach(function(el){ el.textContent = secs(el.dataset.at === 'busy' ? BUSY_AT : LISTEN_AT) + ' 秒'; });
 }, 500);
 function runTest(text){
   text = String(text||'').trim(); if(!text) return;
@@ -289,6 +384,7 @@ $('teach').addEventListener('click', function(e){
   if(a==='close'){ $('mTeach').classList.remove('show'); return; }
   if(a==='saveall'){ saveAll(b); return; }
   if(T && T.mode==='all') return;
+  if(T && T.mode==='combo'){ comboClick(b); return; }
   if(a==='mode'){ if(!T.free) T.mean = meanOf(T); T.free=!T.free; }
   else if(a==='item'){ T.id=+b.dataset.id; var it=BYID[T.id]; T.spec = it.specs.length===1?it.specs[0].name:''; T.opts=it.optGroups.map(function(){return '';}); T.addons=[]; }
   else if(a==='spec') T.spec = T.spec===v ? '' : v;
@@ -350,6 +446,7 @@ function buildRows(){
 function openAddAll(rows){ T = { mode:'all', rows: rows || buildRows().rows }; drawAddAll(); $('mTeach').classList.add('show'); }
 // 按「正確」：拆得準就直接存進學習表；拆不準才跳出確認清單
 function markRight(btn){
+  if(RES && RES.combos && RES.combos.length){ toast('👍 正確（套餐已經設定好，不用再存）'); RES = null; TEXT = ''; draw(); return; }
   if(!RES || !RES.items.length){ toast('👍 好的'); RES = null; TEXT = ''; draw(); return; }
   var b = buildRows(), todo = b.rows.filter(function(r){ return r.on && r.say && r.mean; });
   if(!todo.length){ toast('👍 正確（都是菜單原名或學習表已有，不用再存）'); RES = null; TEXT = ''; draw(); return; }
@@ -393,7 +490,7 @@ document.addEventListener('click', function(e){
   var b = e.target.closest('#app button'); if(!b) return;
   var a = b.dataset.a, row = +b.dataset.row;
   if(b.dataset.tab){ TAB = b.dataset.tab; DEL_ROW = 0; draw(); if(TAB==='log') refreshLogs(); return; }
-  if(a!=='del') DEL_ROW = 0;
+  if(a!=='del' && a!=='cdel') DEL_ROW = 0;
   if(a==='mic') mic();
   else if(a==='type') runTest($('txt').value);
   else if(a==='right') markRight(b);
@@ -408,9 +505,18 @@ document.addEventListener('click', function(e){
     var d = ALIASES.find(function(z){ return z.row===row; }); DEL_ROW = 0; if(!d) return; b.disabled=true;
     call('aliasDelete', PW, row, d.say).then(function(l){ ALIASES=l; toast('已刪除：'+d.say); draw(); }).catch(function(err){ toast(err.message); draw(); });
   }
+  else if(a==='cnew') openCombo({});
+  else if(a==='cedit'){ var ce = COMBOS.find(function(z){ return z.row===row; }); if(ce) openCombo(ce); }
+  else if(a==='ctoggle'){ var ct = COMBOS.find(function(z){ return z.row===row; }); if(!ct) return; b.disabled=true;
+    call('comboSave', PW, { row: ct.row, say: ct.say, mean: ct.mean, note: ct.note, on: !ct.on }).then(function(l){ COMBOS=l; draw(); }).catch(function(err){ toast(err.message); draw(); }); }
+  else if(a==='cdel'){
+    if(DEL_ROW !== -row){ DEL_ROW = -row; draw(); return; }
+    var cd = COMBOS.find(function(z){ return z.row===row; }); DEL_ROW = 0; if(!cd) return; b.disabled=true;
+    call('comboDelete', PW, row, cd.say).then(function(l){ COMBOS=l; toast('已刪除套餐：'+cd.say); draw(); }).catch(function(err){ toast(err.message); draw(); });
+  }
   else if(a==='uselog'){ var l = LOGS[+b.dataset.i]; if(l) runTest(l.text); }
 });
-function refreshLogs(){ call('learnInit', PW).then(function(m){ LOGS = m.logs||[]; ALIASES = m.aliases||ALIASES; if(TAB!=='test') draw(); }).catch(function(){}); }
+function refreshLogs(){ call('learnInit', PW).then(function(m){ LOGS = m.logs||[]; ALIASES = m.aliases||ALIASES; COMBOS = m.combos||COMBOS; if(TAB!=='test') draw(); }).catch(function(){}); }
 
 var saved = ls('admin_pw'); if(saved) { showLogin(''); login(saved); } else showLogin('');
 </script>
