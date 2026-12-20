@@ -94,6 +94,7 @@
 <div class="toast" id="toast"></div>
 <script>
 var BASE = "https://script.google.com/macros/s/AKfycbyqKHFdCgHrHL3bkHUS9JpVOq0qM2b4fpIz4S6YEVbTZ7F_nCnlGVVzMXzBAwFS0jQJ/exec";
+var AIOFF = false; try{ AIOFF = localStorage.getItem('learn_ai_off') === '1'; }catch(e){}
 var PW = '', MENU = null, BYID = {}, ITEMS = [], ALIASES = [], LOGS = [], COMBOS = [];
 var TAB = 'test', TEXT = '', RES = null, BUSY = false, ERR = '', LIVE = '', LISTEN_AT = 0, BUSY_AT = 0, TSEQ = 0, MIC_MSG = '';
 var SR = window.SpeechRecognition || window.webkitSpeechRecognition, REC = null, LISTEN = false;
@@ -141,17 +142,19 @@ function draw(){
 }
 function drawTest(){
   var h = '<div class="note">像在櫃台一樣說一句點餐（例如「起司蛋餅一個 大冰豆一杯」），看 AI 聽成什麼。錯了就按「教它」，存進學習表後會自動再測一次。</div>';
-  if(MENU && !MENU.aiReady) h += '<div class="unk">AI 金鑰還沒設定，無法測試。</div>';
+  h += '<div style="display:flex;align-items:center;gap:10px;margin:0 0 10px"><button data-a="aitoggle" style="padding:8px 14px;border-radius:20px;border:2px solid '+(AIOFF?'#c62828':'#2f8f46')+';background:'+(AIOFF?'#fde8e8':'#e3f3e6')+';color:'+(AIOFF?'#c62828':'#2f8f46')+';font-size:15px;font-weight:800">'+(AIOFF?'⛔ AI 關':'🤖 AI 開')+'</button>'
+     + '<span style="font-size:13px;color:#8a7b6e">'+(AIOFF?'只用學習表、套餐、菜單原名比對，對不上的直接列出來（不問 AI）':'對不上的會交給 AI 判斷')+'</span></div>';
+  if(MENU && !MENU.aiReady && !AIOFF) h += '<div class="unk">AI 金鑰還沒設定，無法測試。</div>';
   h += '<button class="mic '+(LISTEN?'rec':'')+(BUSY?' wait':'')+'" data-a="mic"'+(BUSY?' disabled':'')+'>'
      + (BUSY ? '⏳ 辨識中，請稍候' : LISTEN ? '● 聆聽中 <span class="sec" data-at="listen">'+secs(LISTEN_AT)+' 秒</span>（說完會自動停，再按一下結束）' : '🎤 按一下開始說') + '</button>';
   if(LISTEN) h += '<div class="live" id="live">'+(LIVE ? '聽到：'+esc(LIVE) : '請開始說話…')+'</div>';
   else if(MIC_MSG) h += '<div class="card"><div class="unk">'+esc(MIC_MSG)+'</div></div>';
   h += '<div class="typer"><input id="txt" placeholder="或直接打字，例如：漢堡蛋一個"><button data-a="type">辨識</button></div>';
-  if(BUSY) h += '<div class="card"><div class="heard">聽到：<b>'+esc(TEXT)+'</b></div><div class="meta">⏳ AI 辨識中 <b class="sec" data-at="busy">'+secs(BUSY_AT)+' 秒</b>（超過 20 秒會自動停止）</div></div>';
+  if(BUSY) h += '<div class="card"><div class="heard">聽到：<b>'+esc(TEXT)+'</b></div><div class="meta">⏳ '+(AIOFF?'比對學習表中':'AI 辨識中')+' <b class="sec" data-at="busy">'+secs(BUSY_AT)+' 秒</b>（超過 20 秒會自動停止）</div></div>';
   else if(ERR) h += '<div class="card"><div class="unk">'+esc(ERR)+'</div></div>';
   else if(RES){
     h += '<div class="card"><div class="heard">聽到：<b>'+esc(TEXT)+'</b></div>'
-      + (RES.via ? '<div class="meta">'+(RES.via==='學習表' ? '⚡ 學習表直接對到（沒有用 AI，不花 token）' : '🤖 AI 判斷')+'</div>' : '') + '<div class="res">';
+      + (RES.via ? '<div class="meta">'+(RES.via==='學習表' ? '⚡ 學習表直接對到（沒有用 AI，不花 token）' : RES.via==='AI 關閉' ? '⛔ AI 關閉：有對不上的講法，按「教它」存進學習表' : '🤖 AI 判斷')+'</div>' : '') + '<div class="res">';
     if(!RES.items.length) h += '<div class="empty">AI 沒有對到任何品項</div>';
     RES.items.forEach(function(x){ var ex=extrasOf(x); h += '<div class="ri">'+esc(x.name)+' × '+x.qty+(ex.length||x.note?'<small>'+esc(ex.join('　'))+(x.note?'　備註：'+esc(x.note):'')+'</small>':'')+'</div>'; });
     h += '</div>';
@@ -295,7 +298,7 @@ function runTest(text){
     if(my !== TSEQ || !BUSY) return;
     TSEQ++; BUSY = false; ERR = '辨識超過 20 秒，網路可能太慢，請再試一次'; draw();
   }, 20000);
-  call('counterParse', PW, [], text).then(function(r){ if(my === TSEQ) RES = r; }).catch(function(e){ if(my === TSEQ) ERR = e.message; })
+  call('counterParse', PW, [], text, { noAi: AIOFF }).then(function(r){ if(my === TSEQ) RES = r; }).catch(function(e){ if(my === TSEQ) ERR = e.message; })
     .then(function(){ clearTimeout(tmo); if(my !== TSEQ) return; BUSY = false; draw(); });
 }
 function mic(){
@@ -505,6 +508,7 @@ document.addEventListener('click', function(e){
     var d = ALIASES.find(function(z){ return z.row===row; }); DEL_ROW = 0; if(!d) return; b.disabled=true;
     call('aliasDelete', PW, row, d.say).then(function(l){ ALIASES=l; toast('已刪除：'+d.say); draw(); }).catch(function(err){ toast(err.message); draw(); });
   }
+  else if(a==='aitoggle'){ AIOFF = !AIOFF; try{ localStorage.setItem('learn_ai_off', AIOFF ? '1' : '0'); }catch(e){} draw(); }
   else if(a==='cnew') openCombo({});
   else if(a==='cedit'){ var ce = COMBOS.find(function(z){ return z.row===row; }); if(ce) openCombo(ce); }
   else if(a==='ctoggle'){ var ct = COMBOS.find(function(z){ return z.row===row; }); if(!ct) return; b.disabled=true;
