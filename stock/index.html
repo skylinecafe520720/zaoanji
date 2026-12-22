@@ -53,6 +53,12 @@
   .lg { padding:9px 0; border-bottom:1px dashed var(--line); font-size:14px; }
   .lg:last-child { border-bottom:0; }
   .lg .t { color:var(--mut); font-size:12px; }
+  .lgh { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .ldel { padding:4px 10px; border-radius:8px; border:2px solid var(--bad); background:#fff; color:var(--bad); font-size:13px; font-weight:700; }
+  .ldel.sure { background:var(--bad); color:#fff; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; }
+  .chips button { flex:1; min-width:56px; padding:9px 6px; border-radius:10px; border:2px solid var(--line); background:#fff; font-size:14px; font-weight:700; color:var(--ink); }
+  .chips button.on { background:var(--stk); border-color:var(--stk); color:#fff; }
   .lg .x { font-size:16px; font-weight:800; margin:2px 0; }
   .lg .in { color:var(--ok); } .lg .out { color:var(--bad); }
   .empty { padding:24px; text-align:center; color:var(--mut); }
@@ -174,7 +180,7 @@ function draw(){
   $('app').innerHTML = h + '</div>';
   var q = $('q'); if(q){ var comp=false; q.addEventListener('compositionstart',function(){comp=true;}); q.addEventListener('compositionend',function(){comp=false;Q=q.value;redraw('q');}); q.addEventListener('input',function(e){ if(!comp&&!e.isComposing){Q=q.value;redraw('q');} }); }
   var mc = $('man'); if(mc) mc.onkeydown = function(e){ if(e.key==='Enter' && !e.isComposing && e.keyCode!==229) manual(); };
-  var ms = $('mon'); if(ms) ms.onchange = function(){ loadLog(ms.value); };
+  var lf = $('lFrom'), lt = $('lTo'); if(lf){ var ch = function(){ LQ.from = lf.value; LQ.to = lt.value; LOG = null; draw(); }; lf.onchange = ch; lt.onchange = ch; }
 }
 function redraw(id){ var el=$(id), pos = el ? el.selectionStart : 0; draw(); el=$(id); if(el){ el.focus(); try{ el.setSelectionRange(pos,pos); }catch(e){} } }
 function drawScan(){
@@ -201,28 +207,60 @@ function drawList(){
   });
   return h + '</div>';
 }
+var LQ = { r:'month', from:'', to:'', type:'' }, LDEL = 0;
+function ymd(d){ return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
+function logRange(){
+  var d = new Date(), t = ymd(d);
+  if(LQ.r==='today') return [t,t];
+  if(LQ.r==='week'){ var w = new Date(d); w.setDate(d.getDate()-((d.getDay()+6)%7)); return [ymd(w),t]; }
+  if(LQ.r==='last'){ return [ymd(new Date(d.getFullYear(), d.getMonth()-1, 1)), ymd(new Date(d.getFullYear(), d.getMonth(), 0))]; }
+  if(LQ.r==='custom') return [LQ.from||t, LQ.to||t];
+  return [ymd(new Date(d.getFullYear(), d.getMonth(), 1)), t];
+}
 function drawLog(){
-  if(!LOG){ loadLog(''); return '<div class="empty">載入中…</div>'; }
-  var h = '<div class="flt"><select class="fld" id="mon">'+(LOG.months.length?LOG.months:[LOG.month]).map(function(m){ return '<option'+(m===LOG.month?' selected':'')+'>'+m+'</option>'; }).join('')+'</select></div>';
-  h += '<div class="card"><div class="sum"><span>'+esc(LOG.month)+' 進貨金額</span><b>'+money(LOG.total)+'</b></div>';
+  if(!LOG){ loadLog(); return '<div class="empty">載入中…</div>'; }
+  var rg = logRange();
+  var h = '<div class="chips">'+[['today','今天'],['week','本週'],['month','本月'],['last','上個月'],['custom','自訂']].map(function(c){ return '<button data-lr="'+c[0]+'" class="'+(LQ.r===c[0]?'on':'')+'">'+c[1]+'</button>'; }).join('')+'</div>';
+  if(LQ.r==='custom') h += '<div class="two" style="margin-top:8px"><input class="fld" type="date" id="lFrom" value="'+rg[0]+'"><input class="fld" type="date" id="lTo" value="'+rg[1]+'"></div>';
+  h += '<div class="chips" style="margin-top:8px">'+[['','全部'],['in','⬇ 入庫'],['out','⬆ 出庫']].map(function(c){ return '<button data-lt="'+c[0]+'" class="'+(LQ.type===c[0]?'on':'')+'">'+c[1]+'</button>'; }).join('')+'</div>';
+  var lbl = rg[0]===rg[1] ? rg[0] : rg[0]+' ～ '+rg[1];
+  h += '<div class="card"><div class="sum"><span>'+esc(lbl)+' 進貨金額</span><b>'+money(LOG.total)+'</b></div>';
   LOG.byVendor.forEach(function(v){ h += '<div class="sum"><span>'+esc(v.vendor)+'</span><span>'+money(v.amount)+'</span></div>'; });
-  if(!LOG.byVendor.length) h += '<div class="note" style="margin:6px 0 0">這個月還沒有記到單價的入庫</div>';
+  if(!LOG.byVendor.length) h += '<div class="note" style="margin:6px 0 0">這段時間沒有記到單價的入庫</div>';
   h += '</div><div class="card">';
-  if(!LOG.list.length) h += '<div class="empty">這個月沒有進出記錄</div>';
+  if(!LOG.list.length) h += '<div class="empty">這段時間沒有'+(LQ.type==='in'?'入庫':LQ.type==='out'?'出庫':'進出')+'記錄</div>';
+  else h += '<div class="note" style="margin:0 0 4px">共 '+LOG.count+' 筆'+(LOG.count>LOG.list.length?'（只顯示最新 '+LOG.list.length+' 筆）':'')+'。刪除會把庫存數量一起倒回去。</div>';
   LOG.list.forEach(function(x){
-    var inn = x.type==='入庫';
-    h += '<div class="lg"><div class="t">'+esc(x.time)+'</div><div class="x"><span class="'+(inn?'in':'out')+'">'+(inn?'⬇ 入庫':'⬆ 出庫')+'</span> '+esc(x.name)+' '+(inn?'+':'')+fmt(x.qty)+esc(x.unit)+'</div>'
-      + '<div>結存 '+fmt(x.after)+esc(x.unit)+(x.amount?'　'+money(x.amount)+'（單價 '+fmt(x.price)+'）':'')+(x.vendor?'　'+esc(x.vendor):'')+(x.note?'　'+esc(x.note):'')+'</div></div>';
+    var inn = x.type==='入庫', sure = LDEL===x.row;
+    h += '<div class="lg"><div class="lgh"><div class="t">'+esc(x.time)+'</div><button class="ldel'+(sure?' sure':'')+'" data-ldel="'+x.row+'"'+(BUSY?' disabled':'')+'>'+(sure?'確定刪除？':'刪除')+'</button></div><div class="x"><span class="'+(inn?'in':'out')+'">'+(inn?'⬇ 入庫':'⬆ 出庫')+'</span> '+esc(x.name)+' '+(inn?'+':'')+fmt(x.qty)+esc(x.unit)+'</div>'
+      + '<div>結存 '+fmt(x.after)+esc(x.unit)+(x.amount?'　'+money(x.amount)+'（單價 '+fmt(x.price)+'）':'')+(x.vendor?'　'+esc(x.vendor):'')+(x.note?'　'+esc(x.note):'')+'</div>';
+    if(sure){ var it = ITEMS.find(function(i){ return i.code===x.code; }); if(it){ var af = it.qty - x.qty; h += '<div class="warn">刪掉後「'+esc(it.name)+'」庫存會從 '+fmt(it.qty)+' 變成 <b>'+fmt(af)+'</b> '+esc(it.unit)+(af<0?'（會變負數）':'')+'。刪掉就救不回來。</div>'; } }
+    h += '</div>';
   });
   return h + '</div>';
 }
-function loadLog(m){ call('stockLog', PW, m).then(function(r){ LOG = r; if(TAB==='log') draw(); }).catch(function(e){ toast(e.message); }); }
+function loadLog(){ var rg = logRange(), my = JSON.stringify(LQ); call('stockLog', PW, { from:rg[0], to:rg[1], type:LQ.type }).then(function(r){ if(JSON.stringify(LQ)!==my) return; LOG = r; if(TAB==='log') draw(); }).catch(function(e){ toast(e.message); }); }
+function delLog(row, force){
+  var x = LOG && LOG.list.find(function(l){ return l.row===row; }); if(!x) return;
+  BUSY = true; draw();
+  call('stockLogDelete', PW, { row:x.row, time:x.time, code:x.code, qty:x.qty, force:!!force }).then(function(r){
+    BUSY = false; LDEL = 0; ITEMS = r.items; LOG = null; draw();
+    toast('已刪除'+(r.name?'，'+r.name+' 庫存現在 '+fmt(r.after):''));
+  }).catch(function(e){
+    BUSY = false; var m = String(e.message||'');
+    if(m.indexOf('NEG|')===0){ var p = m.split('|'); draw(); if(confirm('刪掉後庫存會從 '+p[1]+' 變成 '+p[2]+'（負數），還是要刪嗎？')) delLog(row, true); return; }
+    LDEL = 0; LOG = null; draw(); toast(m);
+  });
+}
 
 document.addEventListener('click', function(e){
   var b = e.target.closest('#app button, #app input[type=checkbox]'); if(!b) return;
   if(b.id==='cont'){ CONT = b.checked; ls('stk_cont', CONT?'1':'0'); return; }
   if(b.id==='lowonly'){ LOWONLY = b.checked; draw(); return; }
-  if(b.dataset.tab){ TAB = b.dataset.tab; if(TAB==='log') LOG = null; draw(); return; }
+  if(b.dataset.tab){ TAB = b.dataset.tab; if(TAB==='log'){ LOG = null; LDEL = 0; } draw(); return; }
+  if(b.dataset.lr){ var rg0 = logRange(); LQ.r = b.dataset.lr; if(LQ.r==='custom' && !LQ.from){ LQ.from = rg0[0]; LQ.to = rg0[1]; } LOG = null; LDEL = 0; draw(); return; }
+  if(b.dataset.lt!==undefined){ LQ.type = b.dataset.lt; LOG = null; LDEL = 0; draw(); return; }
+  if(b.dataset.ldel){ var rw = +b.dataset.ldel; if(LDEL===rw) delLog(rw); else { LDEL = rw; draw(); } return; }
   if(b.dataset.mode){ MODE = b.dataset.mode; ls('stk_mode', MODE); draw(); return; }
   var a = b.dataset.a;
   if(a==='scan') startScan(onCode);
