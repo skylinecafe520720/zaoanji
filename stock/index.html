@@ -282,16 +282,18 @@ function onCode(code){
 }
 
 /* ---------- 入庫／出庫 ---------- */
+function today(){ var d=new Date(); return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
 function openMove(it, viaScan){
-  S = { k:'move', it:it, type:MODE, viaScan:!!viaScan, qty:'1', price: it.price ? String(it.price) : '', vendor: it.vendor||'', note:'', force:false };
+  S = { k:'move', it:it, type:MODE, viaScan:!!viaScan, qty:'1', date: today(), price: it.price ? String(it.price) : '', vendor: it.vendor||'', note:'', force:false };
   drawMove(); $('mS').classList.add('show');
 }
 function drawMove(){
   var it = S.it, inn = S.type==='in', q = n2(S.qty), after = inn ? it.qty + q : it.qty - q;
   var h = '<h3>'+(inn?'⬇ 入庫':'⬆ 出庫')+'：'+esc(it.name)+'</h3><div class="sub">目前 '+fmt(it.qty)+' '+esc(it.unit)+(it.code?'　編號 '+esc(it.code):'')+'　<button class="sm" data-k="mlabel" style="padding:3px 8px;font-size:13px">🖨 印標籤</button></div>';
   h += '<div class="sec"><div class="t">數量（'+esc(it.unit)+'）</div><div class="qty"><button data-k="minus">−</button><input id="mQty" type="number" inputmode="decimal" step="any" min="0" value="'+esc(S.qty)+'"><button data-k="plus">＋</button></div></div>';
+  h += '<div class="sec"><div class="t">日期（補登以前的單據可以改）</div><input class="fld" id="mDate" type="date" max="'+today()+'" value="'+esc(S.date)+'"></div>';
   if(inn){
-    h += '<div class="sec two"><div><div class="t">單價（可不填）</div><input class="fld" id="mPrice" type="number" inputmode="decimal" step="any" min="0" value="'+esc(S.price)+'" placeholder="每'+esc(it.unit)+'多少錢"></div>'
+    h += '<div class="sec two"><div><div class="t">單價'+(it.price?'（預設上次 '+money(it.price)+'）':'（可不填）')+'</div><input class="fld" id="mPrice" type="number" inputmode="decimal" step="any" min="0" value="'+esc(S.price)+'" placeholder="每'+esc(it.unit)+'多少錢"></div>'
       + '<div><div class="t">廠商（可不填）</div><input class="fld" id="mVendor" list="vlist" value="'+esc(S.vendor)+'" placeholder="例如：○○食品行"></div></div>';
     h += '<div class="amt" id="mAmt"></div>';
   }
@@ -304,12 +306,14 @@ function drawMove(){
   $('mQty').oninput = function(){ S.qty = this.value; S.confirmOver = false; upd(); };
   if($('mPrice')){ $('mPrice').oninput = function(){ S.price = this.value; upd(); }; $('mVendor').oninput = function(){ S.vendor = this.value; }; }
   $('mNote').oninput = function(){ S.note = this.value; };
+  $('mDate').oninput = function(){ S.date = this.value; };
   upd();
 }
 function doMove(){
   var q = n2(S.qty); if(!(q>0)){ toast('數量要大於 0'); return; }
+  if(S.date && S.date > today()){ toast('日期不能是未來'); return; }
   BUSY = true; drawMove();
-  call('stockMove', PW, { row:S.it.row, name:S.it.name, type:S.type, qty:q, price:S.type==='in'?n2(S.price):0, vendor:S.type==='in'?String(S.vendor||'').trim():'', note:S.note, force: !!S.confirmOver })
+  call('stockMove', PW, { row:S.it.row, name:S.it.name, type:S.type, qty:q, date:S.date, price:S.type==='in'?n2(S.price):0, vendor:S.type==='in'?String(S.vendor||'').trim():'', note:S.note, force: !!S.confirmOver })
     .then(function(r){
       BUSY = false; ITEMS = r.items; var it = r.item, inn = S.type==='in', again = S.viaScan;
       if(inn && S.vendor && VENDORS.indexOf(S.vendor.trim())<0){ VENDORS.push(S.vendor.trim()); setVendors(); }
