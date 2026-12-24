@@ -343,7 +343,7 @@ function drawBody(){
   if(!list.length) h += '<div class="empty">目前沒有訂單</div>';
   list.forEach(function(o){
     var cls = o.status==='新單'?'new':(['完成','已取餐','取消'].indexOf(o.status)>=0?'done':'');
-    h += '<div class="card '+cls+'"><div class="hd"><span class="no">#'+esc(o.no)+'</span><span class="ty">'+(orderLang(o)?'🌐'+(orderLang(o)==='vi'?'越':'英')+' ':'')+(isCounter(o)||isPre(o)?esc(typeTag(o)):o.type==='內用'?'內用 '+esc(o.table)+' 桌':'外帶 '+esc(o.pickup))+'</span></div>'
+    h += '<div class="card '+cls+'"><div class="hd"><span class="no">#'+esc(o.no)+'</span><span class="ty">'+(orderLang(o)?'🌐'+(orderLang(o)==='vi'?'越':'英')+' ':'')+(isCounter(o)||isPre(o)||isNow(o)?esc(typeTag(o)):o.type==='內用'?'內用 '+esc(o.table)+' 桌':'外帶 '+esc(o.pickup))+'</span></div>'
       + '<div class="meta">'+esc(o.time.slice(11,16))+(o.name&&!isCounter(o)?'　'+esc(o.name):'')+(o.phone?'　'+esc(o.phone):'')+'　<span class="pill '+(o.printed?'p':'np')+'">'+(o.printed?'已列印':'未列印')+'</span></div><ul>';
     o.detail.forEach(function(d){
       h += '<li><b>'+d.qty+'×</b> '+esc(d.label)+(d.extras.length?'<small>'+esc(d.extras.join(' / '))+'</small>':'')+(d.tl?'<small style="color:#2563a8">'+esc(d.tl)+'</small>':'')+(d.note?'<small style="color:#b33">備註：'+esc(d.note)+'</small>':'')+'</li>';
@@ -453,14 +453,17 @@ function noSpeech(no){ return String(no).replace(/\d/g, function(d){ return ZH_D
 function timeSpeech(t){ var m = /^(\d{1,2}):(\d{2})$/.exec(t||''); if(!m) return ''; var h=Number(m[1]), mi=Number(m[2]); return h+'點'+(mi ? mi+'分' : ''); }
 function isCounter(o){ return o.pickup==='櫃台' || o.name==='櫃台'; }
 function isPre(o){ return o.type==='內用' && !o.table && !!o.pickup && !isCounter(o); }   // 到店內用（預先點餐）
+function isNow(o){ return o.type==='外帶' && o.pickup==='現場'; }   // 現場外帶（人在店裡，憑單號取餐）
 function typeTag(o){
   if(isPre(o)) return '到店內用' + (o.pickup && o.pickup!=='盡快' ? '　'+o.pickup+' 到' : '　盡快');
+  if(isNow(o)) return '現場外帶';
   return (isCounter(o)?'櫃台・':'') + (o.type==='內用' ? '內用'+(o.table?'　第 '+o.table+' 桌':'') : '外帶');
 }
 function orderSpeech(o){
   if(isCounter(o)) return '櫃台單，' + noSpeech(o.no) + '，' + (o.type==='內用' ? '內用' + (o.table ? '，'+o.table+'桌' : '') : '外帶');
   if(isPre(o)){ var tt = timeSpeech(o.pickup); return '新訂單，' + noSpeech(o.no) + '，到店內用，' + (tt ? tt+'到' : '盡快到'); }
   if(o.type==='內用') return '新訂單，' + noSpeech(o.no) + '，內用，' + o.table + '桌';
+  if(isNow(o)) return '新訂單，' + noSpeech(o.no) + '，現場外帶';
   var t = timeSpeech(o.pickup);
   return '新訂單，' + noSpeech(o.no) + '，外帶，' + (t ? t+'取餐' : '盡快取餐');
 }
@@ -473,6 +476,7 @@ function orderTok(o){
   if(isCounter(o)) return ['櫃台單', ','].concat(noTok(o.no), [',', o.type==='內用' ? '內用' : '外帶'], o.type==='內用' && o.table ? [',', tableTok(o.table)] : []);
   if(isPre(o)){ var tt = timeTok(o.pickup); if(/^\d{1,2}:\d{2}$/.test(o.pickup||'') && !tt) return null; return ['新訂單', ','].concat(noTok(o.no), [',', '到店內用', ','], tt ? tt.concat(['到']) : ['盡快到']); }
   if(o.type==='內用') return ['新訂單', ','].concat(noTok(o.no), [',', '內用', ',', tableTok(o.table)]);
+  if(isNow(o)) return ['新訂單', ','].concat(noTok(o.no), [',', '現場外帶']);
   var t = timeTok(o.pickup); if(/^\d{1,2}:\d{2}$/.test(o.pickup||'') && !t) return null;
   return ['新訂單', ','].concat(noTok(o.no), [',', '外帶', ','], t ? t.concat(['取餐']) : ['盡快取餐']);
 }
@@ -570,7 +574,7 @@ function receiptCanvas(list){
     font(28,true); var tw=g.measureText(tag).width, bh=Math.round(40*S*PSCALE), bx=(W-tw)/2-10*S;
     g.lineWidth=3*S; g.strokeRect(bx, y, tw+20*S, bh); g.fillText(tag, (W-tw)/2, y+5*S); y+=bh+Math.round(8*S);
     if(orderLang(o)) text('客人語言：'+LANG_NAME[orderLang(o)], 18, true, 'c');
-    if((o.type!=='內用' || isPre(o)) && !isCounter(o)){ text((isPre(o)?'到店：':'取餐：')+(o.pickup||'盡快'), 24, true); text('姓名：'+o.name, 20); text('電話：'+o.phone, 20); }
+    if((o.type!=='內用' || isPre(o)) && !isCounter(o) && !isNow(o)){ text((isPre(o)?'到店：':'取餐：')+(o.pickup||'盡快'), 24, true); text('姓名：'+o.name, 20); text('電話：'+o.phone, 20); }
     text('下單：'+o.time, 18); hr();
     o.detail.forEach(function(d){
       var lh=font(22,true), qw=Math.round(44*S*PSCALE), mw=Math.round(70*S*PSCALE), sub='$'+d.sub;
@@ -667,7 +671,7 @@ function receiptHtml(o){
   var h = '<div class="c store">'+esc(INFO.store)+'</div><div class="c">'+esc(INFO.phone||'')+'</div><hr>'
     + '<div class="c">單號</div><div class="c big">#'+esc(o.no)+'</div>'
     + '<div class="c"><span class="ty">'+esc(typeTag(o))+'</span></div>' + (orderLang(o)?'<div class="c"><b>客人語言：'+esc(LANG_NAME[orderLang(o)])+'</b></div>':'');
-  if((o.type!=='內用' || isPre(o)) && !isCounter(o)) h += '<div>'+(isPre(o)?'到店':'取餐')+'：<b>'+esc(o.pickup||'盡快')+'</b></div><div>姓名：'+esc(o.name)+'</div><div>電話：'+esc(o.phone)+'</div>';
+  if((o.type!=='內用' || isPre(o)) && !isCounter(o) && !isNow(o)) h += '<div>'+(isPre(o)?'到店':'取餐')+'：<b>'+esc(o.pickup||'盡快')+'</b></div><div>姓名：'+esc(o.name)+'</div><div>電話：'+esc(o.phone)+'</div>';
   h += '<div>下單：'+esc(o.time)+'</div><hr><table>';
   o.detail.forEach(function(d){
     h += '<tr><td class="q">'+d.qty+'×</td><td>'+esc(d.label)+(d.extras.length?'<div class="ex">'+esc(d.extras.join(' / '))+'</div>':'')
