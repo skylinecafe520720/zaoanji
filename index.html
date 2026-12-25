@@ -513,7 +513,7 @@ function beep(){
 function needPrint(o){ return !o.printed && o.status!=='取消'; }
 function enqueueUnprinted(){
   if(MODE==='rawbt' && !RAW_AUTO){ drawPending(); return; }       // 點一下出單模式：只列出待列印
-  if(MODE==='serial' && !SER.ok){ drawPending(); return; }          // 出單機沒連上：先留著，連上後自動補印
+  if(MODE==='serial' && !SER.ok){ drawPending(); serialAuto().then(function(){ if(SER.ok) enqueueUnprinted(); }); return; }   // 出單機沒連上：自動重連，連上就補印
   ORDERS.slice().reverse().forEach(function(o){
     if(needPrint(o) && !QUEUE.some(function(q){return q.row===o.row;}) && !(PRINTING && PRINTING.row===o.row)) QUEUE.push(o);
   });
@@ -530,7 +530,13 @@ function printOrder(o, done){
     call('adminMarkPrinted', PW, o.row).catch(function(){}).then(function(){ if(done) done(); });
   };
   if(MODE==='serial') {
-    serialPrint([o]).then(finish).catch(function(e){ failToast('出單失敗：'+e.message); drawPending(); if(done) done(); });
+    var tries = 0;
+    (function attempt(){
+      serialPrint([o]).then(finish).catch(function(e){
+        if(++tries < 3){ setTimeout(function(){ serialAuto(true).then(attempt); }, 1500); return; }   // 自動重連重印，最多 3 次
+        failToast('出單失敗：'+e.message+'（會繼續自動重試）'); drawPending(); if(done) done();
+      });
+    })();
   }
   else if(MODE==='rawbt') { rawbtPrint([o]); setTimeout(finish, 800); }
   else printNow([o], finish);
@@ -541,7 +547,7 @@ function drawPending(){
   var serialDown = MODE==='serial' && !SER.ok;
   if(!AUTO || !((MODE==='rawbt' && !RAW_AUTO) || serialDown)){ el.innerHTML=''; return; }
   var list = ORDERS.filter(needPrint).slice().reverse();
-  if(serialDown){ el.innerHTML = '<div class="pend" style="border-color:#b33;background:#fde2e2"><b style="color:#b33">出單機未連線</b><button id="bConn2">連接出單機</button>' + (list.length ? '<span>待出單 '+list.length+' 張，連線後會自動補印</span>' : '') + '</div>'; $('bConn2').onclick = serialConnect; return; }
+  if(serialDown){ el.innerHTML = '<div class="pend" style="border-color:#b33;background:#fde2e2"><b style="color:#b33">出單機未連線'+(SER.busy?'・自動重連中…':'・每 5 秒自動重連')+'</b><button id="bConn2">'+(SER.fails>=3?'重新選擇出單機':'連接出單機')+'</button>' + (list.length ? '<span>待出單 '+list.length+' 張，連線後會自動補印</span>' : '') + (SER.fails>=3?'<span>一直連不上：確認出單機有開機、在旁邊，再按「重新選擇出單機」</span>':'') + '</div>'; $('bConn2').onclick = serialConnect; return; }
   el.innerHTML = list.length ? '<div class="pend"><b>待出單 '+list.length+' 張</b>' + list.map(function(o){
     return '<button data-pp="'+o.row+'">🖨 #'+esc(o.no)+'　'+esc(typeTag(o))+'　$'+o.total+'</button>'; }).join('') + '</div>' : '';
   el.querySelectorAll('[data-pp]').forEach(function(b){ b.onclick=function(){
@@ -595,53 +601,63 @@ function receiptCanvas(list){
 }
 /* ---------- 藍牙直連：網頁直接用藍牙（Web Serial / SPP）送 ESC/POS 給出單機 ---------- */
 var SPP = '00001101-0000-1000-8000-00805f9b34fb';
-var SER = { port:null, writer:null, ok:false };
+var SER = { port:null, writer:null, ok:false, busy:null, lastTry:0, fails:0 };
 var LAST_FAIL_TOAST = 0;
 function failToast(t){ if(Date.now()-LAST_FAIL_TOAST > 15000){ LAST_FAIL_TOAST = Date.now(); toast(t); } }
 function serialSupported(){ return 'serial' in navigator; }
-function serialConnect(){      // 要由手指按下呼叫（第一次選出單機）
+function withTimeout(pr, ms, msg){ return new Promise(function(res, rej){ var t = setTimeout(function(){ rej(new Error(msg)); }, ms); pr.then(function(v){ clearTimeout(t); res(v); }, function(e){ clearTimeout(t); rej(e); }); }); }
+function serialConnect(){      // 要由手指按下呼叫（第一次選出單機，或自動重連一直失敗時重選）
   if(!serialSupported()){ toast('這支手機的 Chrome 不支援藍牙直連，請到 Google Play 更新 Chrome'); return; }
   navigator.serial.requestPort({ filters:[{ bluetoothServiceClassId: SPP }], allowedBluetoothServiceClassIds:[SPP] })
     .then(function(p){ return serialOpen(p); })
     .then(function(){ toast('出單機已連線'); syncSw(); drawPending(); if(AUTO) enqueueUnprinted(); })
     .catch(function(e){ syncSw(); drawPending(); if(e && e.name==='NotFoundError') return; toast('連線失敗：'+(e && e.message || e)); });
 }
+// 一律先把舊連線完整關掉再開新的：斷線後沿用舊連線會「看起來連上、其實送不出去」，以前只能刪除裝置重配
 function serialOpen(p){
-  var pre = (SER.port && SER.port !== p) ? serialClose() : Promise.resolve();
-  return pre.then(function(){
+  return serialClose().then(function(){
     SER.port = p;
-    return p.open({ baudRate: 9600 }).catch(function(e){ if(!/already open/i.test(e.message)) throw e; });
+    return withTimeout(p.open({ baudRate: 9600 }).catch(function(e){
+      if(!/already open/i.test(e.message)) throw e;
+      return p.close().catch(function(){}).then(function(){ return p.open({ baudRate: 9600 }); });
+    }), 15000, '連線逾時');
   }).then(function(){
     if(!p.writable) throw new Error('出單機沒有回應');
-    if(!SER.writer) SER.writer = p.writable.getWriter();
-    SER.ok = true;
+    SER.writer = p.writable.getWriter();
+    SER.ok = true; SER.fails = 0;
   });
 }
 function serialClose(){
-  var p = SER.port; SER.ok = false;
-  try { if(SER.writer) SER.writer.releaseLock(); } catch(e){}
-  SER.writer = null;
-  return p ? p.close().catch(function(){}) : Promise.resolve();
+  var p = SER.port, w = SER.writer; SER.ok = false; SER.writer = null;
+  var a = w ? withTimeout(w.abort().catch(function(){}), 3000, '').catch(function(){}).then(function(){ try { w.releaseLock(); } catch(e){} }) : Promise.resolve();
+  return a.then(function(){ return p ? withTimeout(p.close(), 3000, '').catch(function(){}) : null; });
 }
-function serialAuto(){         // 不用按：重新連上之前選過的出單機
+function serialAuto(force){    // 不用按：重新連上之前選過的出單機（同時只跑一個；沒指定 force 時 4 秒內不重試）
   if(!serialSupported() || SER.ok) return Promise.resolve();
-  return navigator.serial.getPorts().then(function(ps){ if(ps.length) return serialOpen(SER.port && ps.indexOf(SER.port)>=0 ? SER.port : ps[0]); }).catch(function(){ SER.ok = false; });
+  if(SER.busy) return SER.busy;
+  if(!force && Date.now() - SER.lastTry < 4000) return Promise.resolve();
+  SER.lastTry = Date.now();
+  SER.busy = navigator.serial.getPorts().then(function(ps){
+    if(!ps.length) return;
+    return serialOpen(SER.port && ps.indexOf(SER.port) >= 0 ? SER.port : ps[0]);
+  }).catch(function(){ SER.ok = false; SER.fails++; }).then(function(){ SER.busy = null; if(PW){ syncSw(); drawPending(); } });
+  return SER.busy;
 }
 if(serialSupported()) navigator.serial.addEventListener('disconnect', function(e){
-  if(e.target === SER.port){ SER.ok = false; SER.writer = null; if(PW){ syncSw(); drawPending(); } }
+  if(e.target === SER.port){ serialClose().then(function(){ if(PW){ syncSw(); drawPending(); } }); }
 });
+window.addEventListener('pagehide', function(){ if(SER.port) serialClose(); });   // 關掉／重新整理時把連線關好，下次才不會被卡住
 function serialWrite(bytes){
-  return (SER.ok ? Promise.resolve() : serialAuto()).then(function(){
+  return (SER.ok ? Promise.resolve() : serialAuto(true)).then(function(){
     if(!SER.ok) throw new Error('出單機未連線');
     var w = SER.writer, i = 0, CH = 512;
     function next(){ if(i >= bytes.length) return Promise.resolve(); var part = bytes.subarray(i, i+CH); i += CH; return w.write(part).then(next); }
-    return next();
+    return withTimeout(next(), 10000, '出單機沒有回應（逾時）');   // 連線半斷時 write 會一直等，後面的單全卡住
   }).catch(function(e){
-    SER.ok = false; try { if(SER.writer) SER.writer.releaseLock(); } catch(x){} SER.writer = null;
-    if(PW){ syncSw(); drawPending(); }
-    throw e;
+    return serialClose().then(function(){ if(PW){ syncSw(); drawPending(); } throw e; });
   });
 }
+function serialPrint(list){ return serialWrite(escposRaster(receiptCanvas(list))); }
 function escposRaster(canvas){ // 圖片轉 ESC/POS 點陣（GS v 0），分段送避免出單機緩衝爆掉
   var W = canvas.width, H = canvas.height, bw = Math.ceil(W/8);
   var px = canvas.getContext('2d').getImageData(0, 0, W, H).data;
@@ -658,14 +674,14 @@ function escposRaster(canvas){ // 圖片轉 ESC/POS 點陣（GS v 0），分段�
   out.push(0x1B, 0x64, 0x03);  // 再往前送 3 行，方便撕紙
   return new Uint8Array(out);
 }
-function serialPrint(list){ return serialWrite(escposRaster(receiptCanvas(list))); }
+
 
 /* ---------- 螢幕常亮（手機當主機） ---------- */
 function keepAwake(){
   if(!('wakeLock' in navigator)) return;
   navigator.wakeLock.request('screen').then(function(l){ WAKE=l; l.addEventListener('release', function(){ WAKE=null; }); }).catch(function(){});
 }
-document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='visible' && PW){ keepAwake(); refresh(); } });
+document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='visible' && PW){ keepAwake(); if(MODE==='serial' && !SER.ok) serialAuto(true); refresh(); } });
 
 function receiptHtml(o){
   var h = '<div class="c store">'+esc(INFO.store)+'</div><div class="c">'+esc(INFO.phone||'')+'</div><hr>'
