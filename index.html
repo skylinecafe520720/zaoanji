@@ -31,6 +31,8 @@
   .card { background:#fff; border-radius:12px; border:1px solid var(--line); padding:12px 14px; display:flex; flex-direction:column; }
   .card.new { border:2px solid var(--main); box-shadow:0 0 0 3px var(--main2); }
   .card.done { opacity:.6; }
+  .card .pt { font-size:12px; color:#777; margin:-2px 0 4px; }
+  .card .pt.slow { color:#b33; font-weight:700; }
   .card .hd { display:flex; justify-content:space-between; align-items:baseline; }
   .card .no { font-size:26px; font-weight:800; color:var(--main); }
   .card .ty { font-weight:700; }
@@ -344,6 +346,7 @@ function drawBody(){
   list.forEach(function(o){
     var cls = o.status==='新單'?'new':(['完成','已取餐','取消'].indexOf(o.status)>=0?'done':'');
     h += '<div class="card '+cls+'"><div class="hd"><span class="no">#'+esc(o.no)+'</span><span class="ty">'+(orderLang(o)?'🌐'+(orderLang(o)==='vi'?'越':'英')+' ':'')+(isCounter(o)||isPre(o)||isNow(o)?esc(typeTag(o)):o.type==='內用'?'內用 '+esc(o.table)+' 桌':'外帶 '+esc(o.pickup))+'</span></div>'
+      + (o.printedAt ? '<div class="pt'+(o.delay>=60?' slow':'')+'">🖨 '+esc(String(o.printedAt).slice(11,16))+' 出單'+(o.delay!=null&&!isNaN(o.delay)?'（下單後 '+(o.delay>=60?Math.floor(o.delay/60)+' 分 '+(o.delay%60)+' 秒':o.delay+' 秒')+'）':'')+'</div>' : '')
       + '<div class="meta">'+esc(o.time.slice(11,16))+(o.name&&!isCounter(o)?'　'+esc(o.name):'')+(o.phone?'　'+esc(o.phone):'')+'　<span class="pill '+(o.printed?'p':'np')+'">'+(o.printed?'已列印':'未列印')+'</span></div><ul>';
     o.detail.forEach(function(d){
       h += '<li><b>'+d.qty+'×</b> '+esc(d.label)+(d.extras.length?'<small>'+esc(d.extras.join(' / '))+'</small>':'')+(d.tl?'<small style="color:#2563a8">'+esc(d.tl)+'</small>':'')+(d.note?'<small style="color:#b33">備註：'+esc(d.note)+'</small>':'')+'</li>';
