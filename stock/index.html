@@ -157,7 +157,7 @@ function call(fn){
 }
 function n2(v){ var n = Math.round(Number(v)*100)/100; return isFinite(n) ? n : 0; }
 function fmt(n){ n = n2(n); return (n % 1 ? n.toFixed(2).replace(/0$/,'') : String(n)); }
-function money(n){ return '$' + Math.round(n2(n)).toLocaleString(); }
+function money(n){ return Math.round(n2(n)).toLocaleString('en-US') + '元'; }
 function isLow(it){ return it.safety > 0 && it.qty <= it.safety; }
 function setVendors(){ $('vlist').innerHTML = VENDORS.map(function(v){ return '<option value="'+esc(v)+'">'; }).join(''); }
 function beep(){ try{ navigator.vibrate && navigator.vibrate(80); var a = new (window.AudioContext||window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 1500; g.gain.value = .15; o.connect(g); g.connect(a.destination); o.start(); setTimeout(function(){ o.stop(); a.close(); }, 120); }catch(e){} }
