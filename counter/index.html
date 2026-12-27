@@ -441,7 +441,7 @@ function drawNow(){
     var cs = SUGG[u] || [];
     h += '<div class="unk"><div class="q">聽不懂「'+esc(u)+'」'+(cs.length?'，是不是：':'，可以再說一次，或按「教它」')+'</div><div class="cs">'
       + cs.map(function(m, ci){ return '<button data-sg="'+ui+'|'+ci+'">＋ '+esc(m)+'</button>'; }).join('')
-      + '<button class="tch" data-tch="'+ui+'">✏️ 教它</button></div>'
+      + '<button class="tch" data-tch="'+ui+'">✏️ 教它</button><button class="tch" data-drop="'+ui+'">✖ 放棄</button></div>'
       + (cs.length?'<div style="color:var(--mut);font-size:12px;margin-top:4px">點一下就加進購物車，並記住這個說法</div>':'') + '</div>';
   });
   if(MENU && !MENU.aiReady) h += '<div class="warn">尚未設定 AI 金鑰，語音無法辨識品項。</div>';
@@ -467,6 +467,8 @@ function bind(){
   document.querySelectorAll('[data-sg]').forEach(function(b){ b.onclick = function(){ var p = b.dataset.sg.split('|'), u = UNKNOWN[+p[0]]; pickSugg(u, (SUGG[u]||[])[+p[1]], b); }; });
   var sk = document.getElementById('skipBtn'); if(sk) sk.onclick = skipParse;
   document.querySelectorAll('[data-tch]').forEach(function(b){ b.onclick = function(){ openPick(UNKNOWN[+b.dataset.tch]); }; });
+  // 放棄：這句不要了，從「聽不懂」框拿掉（也不會記到學習頁的待處理）
+  document.querySelectorAll('[data-drop]').forEach(function(b){ b.onclick = function(){ dropUnknown(UNKNOWN[+b.dataset.drop]); draw(); }; });
   $('bType').onclick = function(){ var t=$('typed').value.trim(); if(!t) return; $('typed').value=''; if(MODE==='confirm'){ confirmCmd(t); return; } if(MODE==='busy') return; if(MODE==='idle') MODE='order'; handleOrderText(t); };
   $('typed').onkeydown = function(e){ if(e.key==='Enter' && !e.isComposing && e.keyCode!==229) $('bType').click(); };
   ['typed','tbl'].forEach(function(id){ var el = $(id); if(!el) return;
