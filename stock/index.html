@@ -20,6 +20,7 @@
   button { cursor:pointer; }
   .top { background:var(--ink); color:#fff; padding:10px 14px; position:sticky; top:0; z-index:5; }
   .top h1 { font-size:17px; margin:0 0 8px; }
+  .top .back { float:right; color:#fff; font-size:14px; font-weight:700; text-decoration:none; border:1px solid rgba(255,255,255,.7); border-radius:14px; padding:3px 11px; margin-top:-1px; }
   .tabs { display:flex; gap:6px; }
   .tabs button { flex:1; padding:9px 4px; border-radius:10px; border:0; background:#4a3d33; color:#ddd; font-size:15px; font-weight:700; }
   .tabs button.on { background:var(--stk); color:#fff; }
@@ -178,7 +179,7 @@ function login(pw){
 /* ---------- 畫面 ---------- */
 function draw(){
   var low = ITEMS.filter(isLow).length;
-  var h = '<div class="top"><h1>📦 庫存管理</h1><div class="tabs">'
+  var h = '<div class="top"><h1>📦 庫存管理<a class="back" href="../">← 後台</a></h1><div class="tabs">'
     + [['scan','掃描'],['list','庫存 '+ITEMS.length+(low?'（⚠️'+low+'）':'')],['log','記錄']].map(function(t){ return '<button data-tab="'+t[0]+'" class="'+(TAB===t[0]?'on':'')+'">'+t[1]+'</button>'; }).join('')
     + '</div></div><div class="wrap">';
   if(TAB==='scan') h += drawScan(); else if(TAB==='list') h += drawList(); else h += drawLog();
