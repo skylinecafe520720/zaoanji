@@ -747,7 +747,7 @@ setInterval(function(){
   var sk = document.getElementById('skipBtn'); if(sk && PARSING && secs(PARSE_AT) >= SKIP_AFTER) sk.hidden = false;
 }, 500);
 var PARSE_LIMIT = 20000;   // 辨識超過 20 秒就放棄，回到可以繼續點餐
-var SKIP_AFTER = 3;        // 辨識超過 3 秒，出現「略過」按鈕
+var SKIP_AFTER = 0;        // 辨識中一開始就有「略過」按鈕（要等幾秒才出現就改這個數字）
 var PTEXT = '', PTMO = null;
 // 按「略過」：不等雲端了，這句放進「聽不懂」框（可以按 ✏️ 教它 手動選），購物車裡的東西都保留
 function skipParse(){
