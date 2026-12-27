@@ -25,6 +25,7 @@
   .pill.off { background:var(--bad); }
   .wrap { max-width:720px; margin:0 auto; padding:10px 12px; }
   .status { border-radius:14px; padding:14px 16px; font-size:22px; font-weight:800; text-align:center; background:#e9e3dd; color:#5a4d42; border:3px solid transparent; }
+  .status .skip { font-size:18px; font-weight:800; margin-left:8px; padding:6px 14px; border-radius:10px; border:2px solid #234; background:#fff; color:#234; }
   .status small { display:block; font-size:14px; font-weight:400; margin-top:4px; }
   .status.order { background:#e6f4ea; color:#1d6b33; border-color:var(--ok); }
   .status.confirm { background:#fff1dc; color:#8a4b00; border-color:var(--warn); }
@@ -378,7 +379,7 @@ function drawNow(){
   }
   if(MODE==='confirm') h += '<div class="status confirm">請跟客人確認，說「確認」送出<small>說「修改」「追加」或「取消」回到點單 ・ 「整張取消」刪掉這張 ・ 可以直接說「內用」「外帶」</small>'
     + '<div class="cbtns"><button id="bOk">✅ 確認送出</button><button id="bMod">✏️ 修改</button><button id="bKill">🗑 整張取消</button></div></div>';
-  else h += '<div class="status '+MODE+'">'+st[0]+(MODE==='busy'?' <b class="sec" data-at="busy">'+secs(BUSY_AT)+' 秒</b>':'')+(PARSING?'　⏳ AI 辨識中 <b class="sec" data-at="parse">'+secs(PARSE_AT)+' 秒</b>':'')+'<small>'+st[1]+'</small></div>';
+  else h += '<div class="status '+MODE+'">'+st[0]+(MODE==='busy'?' <b class="sec" data-at="busy">'+secs(BUSY_AT)+' 秒</b>':'')+(PARSING?'　⏳ AI 辨識中 <b class="sec" data-at="parse">'+secs(PARSE_AT)+' 秒</b> <button class="skip" id="skipBtn"'+(secs(PARSE_AT)<SKIP_AFTER?' hidden':'')+'>⏭ 略過</button>':'')+'<small>'+st[1]+'</small></div>';
   h += '<div class="heard" id="heard">'+HEARD+'</div>';
   h += '<div class="row"><span class="seg"><button data-ty="外帶" class="'+(TYPE==='外帶'?'on':'')+'">外帶</button> <button data-ty="內用" class="'+(TYPE==='內用'?'on':'')+'">內用</button></span>'
      + '</div>';
@@ -422,6 +423,7 @@ function bind(){
   document.querySelectorAll('[data-del]').forEach(function(b){ b.onclick = function(){ CART.splice(+b.dataset.del,1); draw(); }; });
   document.querySelectorAll('[data-ed]').forEach(function(b){ b.onclick = function(){ openEdit(+b.dataset.ed); }; });
   document.querySelectorAll('[data-sg]').forEach(function(b){ b.onclick = function(){ var p = b.dataset.sg.split('|'), u = UNKNOWN[+p[0]]; pickSugg(u, (SUGG[u]||[])[+p[1]], b); }; });
+  var sk = document.getElementById('skipBtn'); if(sk) sk.onclick = skipParse;
   document.querySelectorAll('[data-tch]').forEach(function(b){ b.onclick = function(){ openPick(UNKNOWN[+b.dataset.tch]); }; });
   $('bType').onclick = function(){ var t=$('typed').value.trim(); if(!t) return; $('typed').value=''; if(MODE==='confirm'){ confirmCmd(t); return; } if(MODE==='busy') return; if(MODE==='idle') MODE='order'; handleOrderText(t); };
   $('typed').onkeydown = function(e){ if(e.key==='Enter' && !e.isComposing && e.keyCode!==229) $('bType').click(); };
@@ -700,8 +702,21 @@ function secs(t){ return t ? Math.floor((Date.now() - t) / 1000) : 0; }
 setInterval(function(){
   // 只改秒數（data-at），不要碰到修改視窗裡的 .sec 區塊
   document.querySelectorAll('[data-at]').forEach(function(el){ el.textContent = secs(el.dataset.at === 'busy' ? BUSY_AT : PARSE_AT) + ' 秒'; });
+  var sk = document.getElementById('skipBtn'); if(sk && PARSING && secs(PARSE_AT) >= SKIP_AFTER) sk.hidden = false;
 }, 500);
 var PARSE_LIMIT = 20000;   // 辨識超過 20 秒就放棄，回到可以繼續點餐
+var SKIP_AFTER = 3;        // 辨識超過 3 秒，出現「略過」按鈕
+var PTEXT = '', PTMO = null;
+// 按「略過」：不等雲端了，這句放進「聽不懂」框（可以按 ✏️ 教它 手動選），購物車裡的東西都保留
+function skipParse(){
+  if(!PARSING) return;
+  clearTimeout(PTMO);
+  PSEQ++; PARSING = false; PARSE_AT = 0; OPS = []; WANT_CHECKOUT = false;   // 晚到的雲端結果直接丟掉
+  if(PTEXT && UNKNOWN.indexOf(PTEXT) < 0) UNKNOWN.push(PTEXT);
+  VLOG.via.push('略過'); toast('已略過：' + PTEXT + '（可以按 ✏️ 教它 手動選）');
+  draw();
+  if(PENDING) runParse();
+}
 function queueParse(t){
   var lm = localTry(t);
   if(lm){ applyLocal(t, lm); return; }            // 學習表／菜單原名就對得到：0.1 秒內加進購物車
@@ -710,8 +725,8 @@ function queueParse(t){
 function runParse(){
   if(PARSING || !PENDING) return;
   var text = PENDING; PENDING = ''; PARSING = true; PARSE_AT = Date.now(); VLOG.text.push(text); draw(); setHeard(text, true);
-  var sentAt = Date.now(), my = ++PSEQ;
-  var tmo = setTimeout(function(){
+  var sentAt = Date.now(), my = ++PSEQ; PTEXT = text;
+  var tmo = PTMO = setTimeout(function(){
     if(my !== PSEQ || !PARSING) return;
     PSEQ++; PARSING = false; PARSE_AT = 0; WANT_CHECKOUT = false; PENDING = ''; OPS = [];
     UNKNOWN = [text]; draw();
