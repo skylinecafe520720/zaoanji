@@ -67,7 +67,7 @@ var PW = '', DATA = null, CUR = '', THIS_YM = '', LAST_YM = '', BUSY = false;
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
 function ls(k,v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v); }catch(e){ return null; } }
-function money(n){ return '$' + Number(n||0).toLocaleString('en-US'); }
+function money(n){ return Number(n||0).toLocaleString('en-US') + '元'; }
 function call(fn){
   var args=[].slice.call(arguments,1);
   return fetch(BASE, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify({fn:fn, args:args}) })
