@@ -59,6 +59,14 @@
   .q .del { border-color:#f2b8b8; color:var(--bad); font-size:16px; }
   .tot { display:flex; justify-content:space-between; padding:12px 14px; font-size:22px; font-weight:800; background:#faf6f2; }
   .warn { margin-top:8px; padding:8px 12px; background:#fff3cd; color:#7a5b00; border-radius:10px; font-size:14px; }
+  .unk { text-align:left; margin-top:8px; padding:10px 12px; background:#fff3cd; border:1px solid #e6c45c; border-radius:10px; }
+  .unk .q { color:#7a5b00; font-size:14px; font-weight:700; }
+  .unk .cs { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+  .unk button { padding:8px 11px; border-radius:10px; border:2px solid var(--main); background:#fff; color:var(--ink); font-size:15px; font-weight:700; }
+  .unk button.tch { border-color:#999; color:#555; font-weight:600; }
+  .pk { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; max-height:50vh; overflow:auto; }
+  .pk button { padding:9px 11px; border-radius:10px; border:1px solid var(--line); background:#fff; font-size:15px; text-align:left; }
+  .pk small { display:block; color:var(--mut); font-size:11px; }
   .typer { display:flex; gap:8px; margin-top:12px; }
   .typer input { flex:1; font-size:16px; padding:10px; border:2px solid var(--line); border-radius:10px; }
   .typer button { padding:10px 14px; border-radius:10px; border:0; background:var(--ink); color:#fff; font-size:15px; }
@@ -96,7 +104,7 @@
 var BASE = "https://script.google.com/macros/s/AKfycbyqKHFdCgHrHL3bkHUS9JpVOq0qM2b4fpIz4S6YEVbTZ7F_nCnlGVVzMXzBAwFS0jQJ/exec";
 var PW = '', MENU = null, BYID = {}, WAKE = ['點餐'];
 var MODE = 'idle';            // idle 待命｜order 點單中｜confirm 結帳確認｜busy 送出中
-var CART = [], TYPE = '外帶', TABLE = '', UNKNOWN = [], LAST = null;
+var CART = [], TYPE = '外帶', TABLE = '', UNKNOWN = [], LAST = null, SUGG = {}, TEACH = null;   // SUGG：聽不懂的句子 → 最像的品項；TEACH：正在教的說法
 var VLOG = { text: [], ai: '', via: [] };
 var AIOFF = false, HEARD = '', SOCMD = true, SOLD = {}, SO_WARNED = {};
 var PARSING = false, PSEQ = 0, PARSE_AT = 0, BUSY_AT = 0, PENDING = '', WANT_CHECKOUT = false, CONFIRM_T = null, CD_T = null, CD = 0;
@@ -183,7 +191,13 @@ function drawNow(){
   });
   if(CART.length) h += '<div class="tot"><span>合計</span><span>$'+total()+'</span></div>';
   h += '</div>';
-  if(UNKNOWN.length) h += '<div class="warn">聽不懂：'+esc(UNKNOWN.join('、'))+'（可以再說一次，或點品項修改）</div>';
+  UNKNOWN.forEach(function(u, ui){
+    var cs = SUGG[u] || [];
+    h += '<div class="unk"><div class="q">聽不懂「'+esc(u)+'」'+(cs.length?'，是不是：':'，可以再說一次，或按「教它」')+'</div><div class="cs">'
+      + cs.map(function(m, ci){ return '<button data-sg="'+ui+'|'+ci+'">＋ '+esc(m)+'</button>'; }).join('')
+      + '<button class="tch" data-tch="'+ui+'">✏️ 教它</button></div>'
+      + (cs.length?'<div style="color:var(--mut);font-size:12px;margin-top:4px">點一下就加進購物車，並記住這個說法</div>':'') + '</div>';
+  });
   if(MENU && !MENU.aiReady) h += '<div class="warn">尚未設定 AI 金鑰，語音無法辨識品項。</div>';
   h += '<div class="typer"><input id="typed" placeholder="也可以打字點餐，例如：兩個蛋堡加蛋"><button id="bType">加入</button></div>';
   if(LAST) h += '<div class="last">上一張：<b>#'+esc(LAST.no)+'</b>　$'+LAST.total+'　'+esc(LAST.type)+'　已送出</div>';
@@ -204,6 +218,8 @@ function bind(){
   document.querySelectorAll('[data-q]').forEach(function(b){ b.onclick = function(){ var x=CART[+b.dataset.q]; x.qty=Math.max(1,Math.min(50,x.qty+Number(b.dataset.d))); draw(); }; });
   document.querySelectorAll('[data-del]').forEach(function(b){ b.onclick = function(){ CART.splice(+b.dataset.del,1); draw(); }; });
   document.querySelectorAll('[data-ed]').forEach(function(b){ b.onclick = function(){ openEdit(+b.dataset.ed); }; });
+  document.querySelectorAll('[data-sg]').forEach(function(b){ b.onclick = function(){ var p = b.dataset.sg.split('|'), u = UNKNOWN[+p[0]]; pickSugg(u, (SUGG[u]||[])[+p[1]], b); }; });
+  document.querySelectorAll('[data-tch]').forEach(function(b){ b.onclick = function(){ openPick(UNKNOWN[+b.dataset.tch]); }; });
   $('bType').onclick = function(){ var t=$('typed').value.trim(); if(!t) return; $('typed').value=''; if(MODE==='confirm'){ confirmCmd(t); return; } if(MODE==='busy') return; if(MODE==='idle') MODE='order'; handleOrderText(t); };
   $('typed').onkeydown = function(e){ if(e.key==='Enter' && !e.isComposing && e.keyCode!==229) $('bType').click(); };
   ['typed','tbl'].forEach(function(id){ var el = $(id); if(!el) return;
@@ -241,10 +257,56 @@ $('edit').addEventListener('click', function(e){
   if(k==='spec') x.spec=v;
   else if(k==='opt'){ x.optList = x.optList || []; x.optList[+b.dataset.g]=v; }
   else if(k==='add'){ x.addons = x.addons||[]; var i=x.addons.indexOf(v); if(i>=0) x.addons.splice(i,1); else x.addons.push(v); }
-  else if(k==='ok'){ x.note = $('eNote').value.trim().slice(0,40); $('mEdit').classList.remove('show'); draw(); return; }
+  else if(k==='ok'){ x.note = $('eNote').value.trim().slice(0,40);
+    if(TEACH && TEACH.idx===EDIT_I){ var mm = missingOf(x); if(mm.length){ toast('請先選'+mm.join('和')); return; } teachSave(x); }
+    $('mEdit').classList.remove('show'); draw(); return; }
   x.note = $('eNote').value.trim().slice(0,40); openEdit(EDIT_I);
 });
-$('mEdit').addEventListener('click', function(e){ if(e.target===this){ this.classList.remove('show'); draw(); } });
+$('mEdit').addEventListener('click', function(e){ if(e.target===this){ this.classList.remove('show'); TEACH = null; draw(); } });
+
+/* ---------- 聽不懂：點建議或「教它」，加進購物車並記到學習表 ---------- */
+function meanOfCart(x){
+  var it = BYID[x.id]; if(!it) return '';
+  var hs = [it.name]; if(it.specs.length>1 && x.spec) hs.push(x.spec);
+  (x.optList||[]).forEach(function(o){ if(o) hs.push(o); });
+  return hs.join('／') + (x.addons||[]).map(function(a){ return '＋'+a; }).join('');
+}
+function dropUnknown(u){ var i = UNKNOWN.indexOf(u); if(i>=0) UNKNOWN.splice(i,1); delete SUGG[u]; }
+function pickSugg(u, mean, btn){
+  if(!u || !mean) return;
+  if(btn){ btn.disabled = true; btn.textContent = '處理中…'; }
+  call('counterTeach', PW, CART, u, mean).then(function(r){
+    CART = r.items; FLASH = CART.length-1; dropUnknown(u); draw();
+    toast('已加入「'+mean+'」，以後聽到「'+(r.say||u)+'」就會直接認得');
+  }).catch(function(e){ toast(e.message); draw(); });
+}
+function openPick(u){
+  TEACH = { say:u, q:'' }; drawPick(); $('mEdit').classList.add('show');
+}
+function drawPick(){
+  var q = TEACH.q.trim(), list = [];
+  Object.keys(BYID).forEach(function(id){ var it = BYID[id]; if(!q || it.name.indexOf(q)>=0 || String(it.cat).indexOf(q)>=0) list.push(it); });
+  var h = '<h3>教它：「'+esc(TEACH.say)+'」是什麼？</h3><div style="color:var(--mut);font-size:13px">選品項 → 選規格／口味 → 按完成，就會加進購物車並記到學習表</div>'
+    + '<input id="pkQ" placeholder="🔍 搜尋品項，例如：豆漿、蛋餅" value="'+esc(TEACH.q)+'" style="width:100%;margin-top:10px;font-size:16px;padding:10px;border:2px solid var(--line);border-radius:10px">'
+    + '<div class="pk" id="pkL">'+list.slice(0,80).map(function(it){ return '<button data-pk="'+it.id+'">'+esc(it.name)+'<small>'+esc(it.cat)+'</small></button>'; }).join('')+(list.length?'':'<div style="color:var(--mut)">找不到</div>')+'</div>';
+  $('edit').innerHTML = h;
+  var inp = $('pkQ'), comp = false, upd = function(){ TEACH.q = inp.value; var keep = inp.value; drawPick(); var n=$('pkQ'); n.value = keep; n.focus(); };
+  inp.addEventListener('compositionstart', function(){ comp = true; });
+  inp.addEventListener('compositionend', function(){ comp = false; upd(); });
+  inp.addEventListener('input', function(e){ if(!comp && !e.isComposing) upd(); });
+  $('pkL').querySelectorAll('[data-pk]').forEach(function(b){ b.onclick = function(e){ e.stopPropagation(); pickItem(+b.dataset.pk); }; });
+}
+function pickItem(id){
+  var it = BYID[id]; if(!it || !TEACH) return;
+  var m = /([一二兩三四五六七八九十\d]+)\s*(個|份|杯|顆|片|盒|碗|條|根|塊|包|罐|瓶|組|套)/.exec(TEACH.say), q = m ? (zhNum(m[1])||1) : 1;
+  CART.push({ id: it.id, name: it.name, spec: it.specs.length===1 ? it.specs[0].name : '', optList: it.optGroups.map(function(g){ return g.length===1 ? g[0] : ''; }), addons: [], qty: Math.max(1, Math.min(50, q)), note: '' });
+  TEACH.idx = CART.length-1; openEdit(TEACH.idx);
+}
+function teachSave(x){
+  var t = TEACH, mean = meanOfCart(x); TEACH = null; if(!t || !mean) return;
+  dropUnknown(t.say);
+  call('counterTeach', PW, [], t.say, mean, false).then(function(r){ toast('已記住：「'+(r.say||t.say)+'」＝'+mean); }).catch(function(e){ toast('加進購物車了，但沒存進學習表：'+e.message); });
+}
 
 /* ---------- 語音辨識 ---------- */
 function startMic(){
@@ -429,7 +491,8 @@ function soldCmd(t){
 /* ---------- 處理中顯示秒數：數字在跳 = 還在處理；數字停住 = 頁面當掉 ---------- */
 function secs(t){ return t ? Math.floor((Date.now() - t) / 1000) : 0; }
 setInterval(function(){
-  document.querySelectorAll('.sec').forEach(function(el){ el.textContent = secs(el.dataset.at === 'busy' ? BUSY_AT : PARSE_AT) + ' 秒'; });
+  // 只改秒數（data-at），不要碰到修改視窗裡的 .sec 區塊
+  document.querySelectorAll('[data-at]').forEach(function(el){ el.textContent = secs(el.dataset.at === 'busy' ? BUSY_AT : PARSE_AT) + ' 秒'; });
 }, 500);
 var PARSE_LIMIT = 20000;   // 辨識超過 20 秒就放棄，回到可以繼續點餐
 function queueParse(t){ PENDING = PENDING ? PENDING + '，' + t : t; runParse(); }
@@ -450,7 +513,7 @@ function runParse(){
     VLOG.via.push(r.via || 'AI'); setHeard(text, true, r.via || 'AI');
     if(r.via === 'AI 關閉' && (r.unknown||[]).length) say('對不上：' + r.unknown.join('、'));
     if(TYPE_TS < sentAt){ if(r.type) TYPE = r.type; }   // 等雲端時又說了內用／外帶，以後說的為準
-    UNKNOWN = r.unknown || [];
+    UNKNOWN = r.unknown || []; SUGG = {}; (r.suggest||[]).forEach(function(g){ SUGG[g.say] = g.cands || []; });
     var soNew = CART.filter(function(x){ var k = x.id+'|'+x.name; if(!SOLD[k] || SO_WARNED[k]) return false; SO_WARNED[k] = 1; return true; });
     if(soNew.length) say(soNew.map(function(x){ return x.name; }).join('、') + '今天已完售，請確認');
     VLOG.ai = CART.map(function(x){ return x.name + (extrasOf(x).length ? '（'+extrasOf(x).join('/')+'）' : '') + 'x' + x.qty; }).join('、');
@@ -496,7 +559,7 @@ function submit(){
   clearInterval(CD_T); CD_T = null;
   CONFIRM_T = null; MODE = 'busy'; BUSY_AT = Date.now(); draw();
   var payload = { type: TYPE, table: '', items: CART.map(function(x){ return { id:x.id, name:x.name, spec:x.spec, optList:x.optList||[], addons:x.addons||[], qty:x.qty, note:x.note||'' }; }),
-    voice: { text: VLOG.text.join(' ／ '), ai: viaSummary() + VLOG.ai } };
+    voice: { text: VLOG.text.join(' ／ '), ai: viaSummary() + VLOG.ai, unknown: UNKNOWN.slice() } };
   call('counterSubmit', PW, payload).then(function(r){
     LAST = { no:r.no, row:r.row, total:r.total, type: TYPE };
     CART = []; UNKNOWN = []; TYPE = '外帶'; TABLE = ''; MODE = 'idle'; draw();
