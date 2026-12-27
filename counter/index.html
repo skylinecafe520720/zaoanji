@@ -104,7 +104,8 @@
 var BASE = "https://script.google.com/macros/s/AKfycbyqKHFdCgHrHL3bkHUS9JpVOq0qM2b4fpIz4S6YEVbTZ7F_nCnlGVVzMXzBAwFS0jQJ/exec";
 var PW = '', MENU = null, BYID = {}, WAKE = ['點餐'];
 var MODE = 'idle';            // idle 待命｜order 點單中｜confirm 結帳確認｜busy 送出中
-var CART = [], TYPE = '外帶', TABLE = '', UNKNOWN = [], LAST = null, SUGG = {}, TEACH = null;   // SUGG：聽不懂的句子 → 最像的品項；TEACH：正在教的說法
+var CART = [], TYPE = '外帶', TABLE = '', UNKNOWN = [], LAST = null, SUGG = {}, TEACH = null;
+var LEX = { aliases: [], combos: [] }, MENU_LIST = [], OPS = [];   // LEX：學習表＋套餐（手機上先比對）；OPS：雲端辨識中，手機先加進購物車的東西（雲端結果回來後要補回去）；SUGG：聽不懂的句子 → 最像的品項；TEACH：正在教的說法
 var VLOG = { text: [], ai: '', via: [] };
 var AIOFF = false, HEARD = '', SOCMD = true, SOLD = {}, SO_WARNED = {};
 var PARSING = false, PSEQ = 0, PARSE_AT = 0, BUSY_AT = 0, PENDING = '', WANT_CHECKOUT = false, CONFIRM_T = null, CD_T = null, CD = 0;
@@ -136,10 +137,212 @@ function login(pw){
   var b=$('go'); if(b){ b.disabled=true; b.textContent='登入中…'; }
   call('counterInit', pw).then(function(m){
     PW = pw; ls('admin_pw', pw); MENU = m; WAKE = (m.wake && m.wake.length) ? m.wake : ['點餐'];
-    BYID = {}; SOLD = {}; m.cats.forEach(function(c){ c.items.forEach(function(it){ BYID[it.id] = it; if(it.so) SOLD[it.id+'|'+it.name] = 1; }); });
+    BYID = {}; SOLD = {}; MENU_LIST = []; m.cats.forEach(function(c){ c.items.forEach(function(it){ it.id = Number(it.id); BYID[it.id] = it; MENU_LIST.push(it); if(it.so) SOLD[it.id+'|'+it.name] = 1; }); });
+    if(m.lex) LEX = m.lex;
     draw();
-    if(!login.t) login.t = setInterval(syncSold, 60000);   // 每分鐘同步一次今日完售（後台改的也會跟上）
+    if(!login.t) login.t = setInterval(syncSold, 60000);
+    if(!login.lx) login.lx = setInterval(syncLex, 180000);   // 每分鐘同步完售、每 3 分鐘同步學習表（學習頁、別台改的也會跟上）
   }).catch(function(e){ showLogin(e.message); });
+}
+
+/* ---------- 手機上直接比對學習表／菜單（跟雲端 localMatch_ 同一套，從 Code.gs 複製；改雲端時要一起改） ---------- */
+const QN_ = '[一二兩三四五六七八九十零\\d]+';
+const UNIT_ = '(?:個|份|杯|顆|片|盒|碗|條|根|塊|包|罐|瓶|組|套|串)';
+function clean_(v, max) {
+  let s = String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max || 100);
+  if (/^[=+\-@]/.test(s)) s = "'" + s;      // 避免被當成公式
+  return s;
+}
+function zhInt_(s) {
+  s = String(s || '');
+  if (/^\d+$/.test(s)) return Number(s);
+  const D = { 零: 0, 一: 1, 二: 2, 兩: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+  if (s === '十') return 10;
+  const m = /^([一二兩三四五六七八九])?十([一二三四五六七八九])?$/.exec(s);
+  if (m) return (m[1] ? D[m[1]] : 1) * 10 + (m[2] ? D[m[2]] : 0);
+  return s.length === 1 && D[s] != null ? D[s] : NaN;
+}
+function parseMean_(mean, byName) {
+  const parts = String(mean).replace(/\+/g, '＋').replace(/\//g, '／').split('＋').map(x => x.trim());
+  const hs = parts[0].split('／').map(x => x.trim()).filter(Boolean);
+  const it = byName[hs[0]];
+  if (!it) return null;
+  let spec = '';
+  const opts = it.optGroups.map(g => g.length === 1 ? g[0] : '');
+  for (const p of hs.slice(1)) {
+    if (it.specs.some(sp => sp.name === p)) { spec = p; continue; }
+    const gi = it.optGroups.findIndex(g => g.indexOf(p) >= 0);
+    if (gi < 0) return null;
+    opts[gi] = p;
+  }
+  if (!spec && it.specs.length === 1) spec = it.specs[0].name;
+  const addons = [];
+  for (const a of parts.slice(1)) {
+    if (!a) continue;
+    if (!it.addons.some(z => z.name === a)) return null;
+    if (addons.indexOf(a) < 0) addons.push(a);
+  }
+  return { it: it, spec: spec, opts: opts, addons: addons };
+}
+function parseCombo_(mean, byName) {
+  const list = [], bad = [];
+  String(mean).split(/[＆&]/).map(x => x.trim()).filter(Boolean).forEach(p => {
+    let q = 1, m;
+    if ((m = /^(\d+)\s*[×xX*]?\s*(.+)$/.exec(p)) && !byName[p]) { q = Number(m[1]); p = m[2].trim(); }
+    if ((m = /^(.+?)\s*[×xX*]\s*(\d+)$/.exec(p))) { p = m[1].trim(); q = Number(m[2]); }
+    const r = parseMean_(p, byName);
+    if (r && q >= 1 && q <= 50) list.push({ r: r, qty: q }); else bad.push(p);
+  });
+  return { list: list, bad: bad };
+}
+function comboKey_(s) { return String(s || '').replace(/\s+/g, '').toUpperCase(); }
+
+// 把一串字切成「全部都認得」的詞（切法最少段的那種）；切不出來回傳 null
+function wordBreak_(s, look) {
+  const n = s.length, best = new Array(n + 1).fill(null);
+  best[0] = [];
+  for (let i = 0; i < n; i++) {
+    if (!best[i]) continue;
+    for (let j = n; j > i; j--) {
+      const r = look(s.slice(i, j));
+      if (r && (!best[j] || best[j].length > best[i].length + 1)) best[j] = best[i].concat([r]);
+    }
+  }
+  return best[n] && best[n].length > 1 ? best[n] : null;
+}
+function localMatch_(menu, aliases, cart, text, combos) {
+  const byName = {}, dup = {};
+  menu.forEach(it => { if (byName[it.name]) dup[it.name] = 1; else byName[it.name] = it; });
+  Object.keys(dup).forEach(n => delete byName[n]);          // 同名品項分不出來，交給 AI
+  const known = {}, combo = {}, usedCombos = [];
+  // 套餐：套餐表＋學習表裡「代表」有 ＆ 的；學習表也可以把別的講法指到套餐名稱（例如「欸套餐 → A套餐」）
+  (combos || []).concat(aliases.filter(a => /[＆&]/.test(a.mean))).forEach(c => {
+    const pc = parseCombo_(c.mean, byName);
+    if (pc.list.length && !pc.bad.length) combo[comboKey_(c.say)] = { name: c.say, list: pc.list };
+  });
+  aliases.forEach(a => {
+    if (/[＆&]/.test(a.mean)) return;
+    const c = combo[comboKey_(a.mean)];
+    if (c) { combo[comboKey_(a.say)] = c; return; }
+    const p = parseMean_(a.mean, byName); if (p) known[a.say] = p;
+  });
+  const comboOf = ph => combo[comboKey_(ph)] || null;
+  const plain = it => ({ it: it, spec: it.specs.length === 1 ? it.specs[0].name : '', opts: it.optGroups.map(g => g.length === 1 ? g[0] : ''), addons: [] });
+  const bases = Object.keys(known).concat(Object.keys(byName)).sort((a, b) => b.length - a.length);
+  const resolve = ph => {
+    if (known[ph]) return known[ph];
+    if (byName[ph]) return plain(byName[ph]);
+    // 品名（或學習表講法）後面接規格／選項／加購，例如「紅茶去冰中」「豆漿大杯熱」「起司蛋餅加蛋」
+    const base = bases.find(b => b.length < ph.length && ph.indexOf(b) === 0);
+    if (!base) return null;
+    const b0 = known[base] || plain(byName[base]);
+    const r = { it: b0.it, spec: b0.spec, opts: b0.opts.slice(), addons: b0.addons.slice() };
+    const it = r.it, voc = [];
+    it.specs.forEach(sp => { if (sp.name) { voc.push([sp.name, 's', sp.name]); voc.push([sp.name + '杯', 's', sp.name]); } });
+    it.optGroups.forEach((g, gi) => g.forEach(o => voc.push([o, 'o', o, gi])));
+    it.addons.forEach(a => voc.push([a.name, 'a', a.name]));
+    voc.sort((x, y) => y[0].length - x[0].length);
+    let rest = ph.slice(base.length).replace(/的/g, '');
+    while (rest) {
+      const v = voc.find(w => rest.indexOf(w[0]) === 0);
+      if (!v) return null;
+      if (v[1] === 's') r.spec = v[2];
+      else if (v[1] === 'o') r.opts[v[3]] = v[2];
+      else if (r.addons.indexOf(v[2]) < 0) r.addons.push(v[2]);
+      rest = rest.slice(v[0].length);
+    }
+    return r;
+  };
+  // 目前購物車照 AI 結果的格式整理
+  const items = (Array.isArray(cart) ? cart : []).map(x => {
+    const it = menu.find(m => m.id === Number(x.id));
+    return it ? { id: it.id, name: it.name, spec: String(x.spec || ''), optList: (x.optList || []).map(String), addons: (x.addons || []).map(String),
+      qty: Math.max(1, Math.min(50, Math.floor(Number(x.qty) || 1))), note: clean_(x.note, 40) } : null;
+  }).filter(Boolean);
+  let type = '', table = '';
+  const fail = [], adds = [];
+  const segs = String(text).replace(/([A-Za-z])\s+(?=[^\sA-Za-z])/g, '$1').replace(/[。！!？?]/g, ' ').split(/[\s，,、；;]+|還有|然後|再來/).map(x => x.trim()).filter(Boolean);
+  const trySeg = seg => {             // 回傳 null = 對不上；否則 { adds, type, table }
+    const out = { adds: [], type: '', table: '' };
+    let s = seg.replace(/^(我要|給我|麻煩|點|要)/, '').trim();
+    // 櫃台不記桌號：「內用三桌」只當內用；單說「三桌」忽略
+    s = s.replace(new RegExp('內用第?(' + QN_ + ')號?桌'), () => { out.type = '內用'; return ''; });
+    s = s.replace(new RegExp('^第?(' + QN_ + ')號?桌(內用)?$'), (m0, n, d) => { if (d) out.type = '內用'; return ''; });
+    if (/內用/.test(s)) { out.type = '內用'; s = s.replace(/內用/g, ''); }
+    if (/外帶/.test(s)) { out.type = '外帶'; s = s.replace(/外帶/g, ''); }
+    s = s.trim();
+    if (!s || /^(好|對|嗯|謝謝|點餐|開始點餐|那個|這樣|就這樣)$/.test(s)) return out;
+    const tries = [[s, 1]];
+    let m;
+    if ((m = new RegExp('^(.+?)(' + QN_ + ')' + UNIT_ + '?$').exec(s))) tries.push([m[1], zhInt_(m[2])]);
+    if ((m = new RegExp('^(' + QN_ + ')' + UNIT_ + '(.+)$').exec(s))) tries.push([m[2], zhInt_(m[1])]);
+    if ((m = new RegExp('^(' + QN_ + ')(.+)$').exec(s))) tries.push([m[2], zhInt_(m[1])]);
+    for (const [ph, q] of tries) {
+      const c = q >= 1 && q <= 50 && comboOf(ph.trim());
+      if (c) { c.list.forEach(x => out.adds.push({ r: x.r, qty: Math.min(50, x.qty * q) })); out.combos = [c.name]; return out; }
+      const r = q >= 1 && q <= 50 && resolve(ph.trim());
+      if (r) { out.adds.push({ r: r, qty: q }); return out; }
+    }
+    // 沒有數量、兩個品項直接連在一起（例如「漢堡蛋大冰奶」）→ 只用學習表講法／菜單原名切開，各 1 份
+    const wb = wordBreak_(s, ph => comboOf(ph) || known[ph] || (byName[ph] && plain(byName[ph])));
+    if (wb) {
+      wb.forEach(r => {
+        if (r.list) { r.list.forEach(x => out.adds.push({ r: x.r, qty: x.qty })); (out.combos = out.combos || []).push(r.name); }
+        else out.adds.push({ r: r, qty: 1 });
+      });
+      return out;
+    }
+    return null;
+  };
+  // 連著講沒停頓的（例如「絞肉漢堡兩個豬排堡蛋一個大冰奶兩杯」）→ 在「兩個、一杯」這類數量詞後面切開
+  const qtySplit = seg => {
+    const ps = seg.split(new RegExp('(?<=' + QN_ + UNIT_ + ')')).map(x => x.trim()).filter(Boolean), out = [];
+    ps.forEach(p => { if (out.length && new RegExp('^' + QN_ + UNIT_ + '$').test(out[out.length - 1])) out[out.length - 1] += p; else out.push(p); });
+    return out;
+  };
+  segs.forEach(seg => {
+    let res = trySeg(seg);
+    if (!res) {
+      const ps = qtySplit(seg);
+      if (ps.length > 1) {
+        const rs = ps.map(trySeg);
+        if (rs.every(Boolean)) res = { combos: [].concat(...rs.map(r => r.combos || [])), adds: [].concat(...rs.map(r => r.adds)), type: rs.map(r => r.type).filter(Boolean).pop() || '', table: rs.map(r => r.table).filter(Boolean).pop() || '' };
+      }
+    }
+    if (!res) { fail.push(seg); return; }
+    adds.push(...res.adds);
+    if (res.combos) usedCombos.push(...res.combos);
+    if (res.type) type = res.type;
+    if (res.table) table = res.table;
+  });
+  adds.forEach(a => {
+    const r = a.r, same = items.find(x => x.id === r.it.id && x.spec === r.spec && !x.note &&
+      JSON.stringify(x.optList) === JSON.stringify(r.opts) && JSON.stringify(x.addons) === JSON.stringify(r.addons));
+    if (same) same.qty = Math.min(50, same.qty + a.qty);
+    else items.push({ id: r.it.id, name: r.it.name, spec: r.spec, optList: r.opts.slice(), addons: r.addons.slice(), qty: a.qty, note: '' });
+  });
+  return { ok: !fail.length && (adds.length > 0 || !!type), items: items, type: type, table: table, fail: fail, combos: usedCombos };
+}
+function syncLex(){ if(PW) call('counterLex', PW).then(function(x){ if(x && x.aliases) LEX = x; }).catch(function(){}); }
+function localTry(t){ try { var lm = localMatch_(MENU_LIST, LEX.aliases || [], CART, t, LEX.combos || []); return lm.ok ? lm : null; } catch(e){ return null; } }
+// 手機上就對到了：馬上加進購物車，不用等雲端
+function applyLocal(t, lm){
+  if(PARSING) OPS.push({ text: t });
+  CART = lm.items;
+  if(lm.type){ TYPE = lm.type; TYPE_TS = Date.now(); }
+  VLOG.text.push(t); VLOG.via.push('學習表'); setHeard(t, true, '學習表');
+  var soNew = CART.filter(function(x){ var k = x.id+'|'+x.name; if(!SOLD[k] || SO_WARNED[k]) return false; SO_WARNED[k] = 1; return true; });
+  if(soNew.length) say(soNew.map(function(x){ return x.name; }).join('、') + '今天已完售，請確認');
+  VLOG.ai = CART.map(function(x){ return x.name + (extrasOf(x).length ? '（'+extrasOf(x).join('/')+'）' : '') + 'x' + x.qty; }).join('、');
+  FLASH = CART.length - 1; draw();
+}
+// 雲端結果回來會整個換掉購物車：把辨識期間手機先加的東西補回去
+function replayOps(){
+  var ops = OPS; OPS = [];
+  ops.forEach(function(op){
+    if(op.item){ if(CART.indexOf(op.item) < 0) CART.push(op.item); }
+    else if(op.text){ var lm = localTry(op.text); if(lm){ CART = lm.items; if(lm.type) TYPE = lm.type; } }
+  });
 }
 
 /* ---------- 價格與檢查 ---------- */
@@ -275,8 +478,11 @@ function dropUnknown(u){ var i = UNKNOWN.indexOf(u); if(i>=0) UNKNOWN.splice(i,1
 function pickSugg(u, mean, btn){
   if(!u || !mean) return;
   if(btn){ btn.disabled = true; btn.textContent = '處理中…'; }
-  call('counterTeach', PW, CART, u, mean).then(function(r){
-    CART = r.items; FLASH = CART.length-1; dropUnknown(u); draw();
+  call('counterTeach', PW, [], u, mean).then(function(r){
+    var item = (r.items||[])[0]; if(!item){ draw(); return; }
+    CART.push(item); if(PARSING) OPS.push({ item: item });          // 雲端辨識中也不會被蓋掉
+    if(r.say) LEX.aliases = (LEX.aliases||[]).filter(function(a){ return a.say!==r.say; }).concat([{ say:r.say, mean:mean }]);
+    FLASH = CART.length-1; dropUnknown(u); draw();
     toast('已加入「'+mean+'」，以後聽到「'+(r.say||u)+'」就會直接認得');
   }).catch(function(e){ toast(e.message); draw(); });
 }
@@ -300,12 +506,13 @@ function pickItem(id){
   var it = BYID[id]; if(!it || !TEACH) return;
   var m = /([一二兩三四五六七八九十\d]+)\s*(個|份|杯|顆|片|盒|碗|條|根|塊|包|罐|瓶|組|套)/.exec(TEACH.say), q = m ? (zhNum(m[1])||1) : 1;
   CART.push({ id: it.id, name: it.name, spec: it.specs.length===1 ? it.specs[0].name : '', optList: it.optGroups.map(function(g){ return g.length===1 ? g[0] : ''; }), addons: [], qty: Math.max(1, Math.min(50, q)), note: '' });
+  if(PARSING) OPS.push({ item: CART[CART.length-1] });
   TEACH.idx = CART.length-1; openEdit(TEACH.idx);
 }
 function teachSave(x){
   var t = TEACH, mean = meanOfCart(x); TEACH = null; if(!t || !mean) return;
   dropUnknown(t.say);
-  call('counterTeach', PW, [], t.say, mean, false).then(function(r){ toast('已記住：「'+(r.say||t.say)+'」＝'+mean); }).catch(function(e){ toast('加進購物車了，但沒存進學習表：'+e.message); });
+  call('counterTeach', PW, [], t.say, mean, false).then(function(r){ if(r.say) LEX.aliases = (LEX.aliases||[]).filter(function(a){ return a.say!==r.say; }).concat([{ say:r.say, mean:mean }]); toast('已記住：「'+(r.say||t.say)+'」＝'+mean); }).catch(function(e){ toast('加進購物車了，但沒存進學習表：'+e.message); });
 }
 
 /* ---------- 語音辨識 ---------- */
@@ -495,21 +702,25 @@ setInterval(function(){
   document.querySelectorAll('[data-at]').forEach(function(el){ el.textContent = secs(el.dataset.at === 'busy' ? BUSY_AT : PARSE_AT) + ' 秒'; });
 }, 500);
 var PARSE_LIMIT = 20000;   // 辨識超過 20 秒就放棄，回到可以繼續點餐
-function queueParse(t){ PENDING = PENDING ? PENDING + '，' + t : t; runParse(); }
+function queueParse(t){
+  var lm = localTry(t);
+  if(lm){ applyLocal(t, lm); return; }            // 學習表／菜單原名就對得到：0.1 秒內加進購物車
+  PENDING = PENDING ? PENDING + '，' + t : t; runParse();
+}
 function runParse(){
   if(PARSING || !PENDING) return;
   var text = PENDING; PENDING = ''; PARSING = true; PARSE_AT = Date.now(); VLOG.text.push(text); draw(); setHeard(text, true);
   var sentAt = Date.now(), my = ++PSEQ;
   var tmo = setTimeout(function(){
     if(my !== PSEQ || !PARSING) return;
-    PSEQ++; PARSING = false; PARSE_AT = 0; WANT_CHECKOUT = false; PENDING = '';
+    PSEQ++; PARSING = false; PARSE_AT = 0; WANT_CHECKOUT = false; PENDING = ''; OPS = [];
     UNKNOWN = [text]; draw();
     toast('辨識超過 20 秒，已停止等待：' + text);
     say('辨識太久，網路可能太慢，請再說一次');
   }, PARSE_LIMIT);
   call('counterParse', PW, CART, text, { noAi: AIOFF }).then(function(r){
     if(my !== PSEQ) return;                 // 已經超時放棄，晚到的結果不要用
-    CART = r.items || [];
+    CART = r.items || []; replayOps();
     VLOG.via.push(r.via || 'AI'); setHeard(text, true, r.via || 'AI');
     if(r.via === 'AI 關閉' && (r.unknown||[]).length) say('對不上：' + r.unknown.join('、'));
     if(TYPE_TS < sentAt){ if(r.type) TYPE = r.type; }   // 等雲端時又說了內用／外帶，以後說的為準
@@ -519,7 +730,7 @@ function runParse(){
     VLOG.ai = CART.map(function(x){ return x.name + (extrasOf(x).length ? '（'+extrasOf(x).join('/')+'）' : '') + 'x' + x.qty; }).join('、');
   }).catch(function(e){
     if(my !== PSEQ) return;
-    toast('辨識失敗：' + e.message); say('辨識失敗，請再說一次');
+    OPS = []; toast('辨識失敗：' + e.message); say('辨識失敗，請再說一次');
   }).then(function(){
     clearTimeout(tmo);
     if(my !== PSEQ) return;
