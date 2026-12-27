@@ -124,6 +124,7 @@ var AUTO = true, SOUND = true, QUEUE = [], PRINTING = false, AC = null, POLL = n
 
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function yuan(n){ return n + '元'; }             // 金額一律寫「55元」（新台幣）
 function ls(k,v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v); }catch(e){ return null; } }
 function toast(t){ var el=$('toast'); el.textContent=t; el.style.display='block'; clearTimeout(el._t); el._t=setTimeout(function(){el.style.display='none';},3000); }
 function call(fn){
@@ -216,7 +217,7 @@ function drawState(busyKey){
     }).join('') + '<div class="hint">目前：'+esc(STATE_HINT[st])+'</div>'
     + '<div class="hours"><b>營業時間</b><input type="time" id="hOpen" value="'+esc(INFO.openTime||'06:00')+'"> ～ '
     + '<input type="time" id="hClose" value="'+esc(INFO.closeTime||'13:00')+'"><button id="hSave">儲存</button></div>'
-    + '<div class="hours"><b>📢 跑馬燈（外帶點餐頁，一行一則，最多 5 則；清空就不顯示）</b><textarea id="mqText" rows="2" placeholder="例如：今日推薦 鮪魚乳酪餅 $50">'+esc(INFO.marquee||'')+'</textarea><button id="mqSave">儲存</button></div>'
+    + '<div class="hours"><b>📢 跑馬燈（外帶點餐頁，一行一則，最多 5 則；清空就不顯示）</b><textarea id="mqText" rows="2" placeholder="例如：今日推薦 鮪魚乳酪餅 50元">'+esc(INFO.marquee||'')+'</textarea><button id="mqSave">儲存</button></div>'
     + '<div class="hours"><b>🚫 今日完售（客人點餐頁顯示「完售」不能點；隔天自動恢復）</b><div id="soBox" style="width:100%"></div></div>'
     + '<div class="hours"><b>🍳 菜單管理（新增品項、改價錢、上架／隱藏／下架）</b><a href="menu/" style="display:inline-block;padding:8px 14px;border-radius:8px;background:#6b4fa0;color:#fff;font-weight:700;text-decoration:none">打開菜單管理 →</a></div>'
     + '<div class="hours"><b>📦 庫存（掃條碼入庫／出庫）</b><span id="stkBox" style="width:100%">'+stkHtml()+'</span></div>';
@@ -323,8 +324,8 @@ function refresh(){
     FIRST = false;
     if(AUTO) enqueueUnprinted(); else drawPending();
     if(VIEW==='orders') drawBody();
-    $('stat').innerHTML = '最後更新 '+new Date().toLocaleTimeString()+'　｜　今日 '+list.filter(function(o){return o.status!=='取消';}).length+' 單　營業額 $'
-      + list.filter(function(o){return o.status!=='取消';}).reduce(function(a,b){return a+b.total;},0)
+    $('stat').innerHTML = '最後更新 '+new Date().toLocaleTimeString()+'　｜　今日 '+list.filter(function(o){return o.status!=='取消';}).length+' 單　營業額 '
+      + list.filter(function(o){return o.status!=='取消';}).reduce(function(a,b){return a+b.total;},0) + '元'
       + (AUTO?'　｜　<b style="color:'+(MODE==='serial'&&!SER.ok?'#b33':'#2c7a3d')+'">'+(MODE==='serial'?(SER.ok?'藍牙直連自動出單中':'出單機未連線'):MODE==='rawbt'?(RAW_AUTO?'RawBT 自動出單中':'新單點一下出單'):'自動列印中')+'</b>（這台裝置）':'')
       + (WAKE?'　｜　螢幕常亮':'') + (IDLE?'　｜　<b style="color:#777">非營業時間・每 1 分鐘檢查新單</b>':'');
   }).catch(function(e){
@@ -353,7 +354,7 @@ function drawBody(){
       h += '<li><b>'+d.qty+'×</b> '+esc(d.label)+(d.extras.length?'<small>'+esc(d.extras.join(' / '))+'</small>':'')+(d.tl?'<small style="color:#2563a8">'+esc(d.tl)+'</small>':'')+(d.note?'<small style="color:#b33">備註：'+esc(d.note)+'</small>':'')+'</li>';
     });
     h += '</ul>'+(o.note?'<div style="color:#b33;font-size:14px">整單備註：'+esc(o.note)+'</div>':'')
-      + '<div class="ft"><span class="tot">$'+o.total+'</span><span class="pill">'+esc(o.status)+'</span></div><div class="acts">'
+      + '<div class="ft"><span class="tot">'+yuan(o.total)+'</span><span class="pill">'+esc(o.status)+'</span></div><div class="acts">'
       + ['製作中','完成','已取餐','取消'].map(function(s){ return '<button data-row="'+o.row+'" data-s="'+s+'" class="'+(o.status===s?'on':'')+'">'+s+'</button>'; }).join('')
       + '<button data-print="'+o.row+'">🖨 補印</button>'+(['完成','已取餐','取消'].indexOf(o.status)>=0?'<button class="del" data-del="'+o.row+'">🗑 刪除</button>':'')+'</div></div>';
   });
@@ -553,7 +554,7 @@ function drawPending(){
   var list = ORDERS.filter(needPrint).slice().reverse();
   if(serialDown){ el.innerHTML = '<div class="pend" style="border-color:#b33;background:#fde2e2"><b style="color:#b33">出單機未連線'+(SER.busy?'・自動重連中…':'・每 5 秒自動重連')+'</b><button id="bConn2">'+(SER.fails>=3?'重新選擇出單機':'連接出單機')+'</button>' + (list.length ? '<span>待出單 '+list.length+' 張，連線後會自動補印</span>' : '') + (SER.fails>=3?'<span>一直連不上：確認出單機有開機、在旁邊，再按「重新選擇出單機」</span>':'') + '</div>'; $('bConn2').onclick = serialConnect; return; }
   el.innerHTML = list.length ? '<div class="pend"><b>待出單 '+list.length+' 張</b>' + list.map(function(o){
-    return '<button data-pp="'+o.row+'">🖨 #'+esc(o.no)+'　'+esc(typeTag(o))+'　$'+o.total+'</button>'; }).join('') + '</div>' : '';
+    return '<button data-pp="'+o.row+'">🖨 #'+esc(o.no)+'　'+esc(typeTag(o))+'　'+yuan(o.total)+'</button>'; }).join('') + '</div>' : '';
   el.querySelectorAll('[data-pp]').forEach(function(b){ b.onclick=function(){
     var o=ORDERS.find(function(x){return x.row===Number(b.dataset.pp);}); if(o){ b.disabled=true; printOrder(o); }
   }; });
@@ -587,7 +588,7 @@ function receiptCanvas(list){
     if((o.type!=='內用' || isPre(o)) && !isCounter(o) && !isNow(o)){ text((isPre(o)?'到店：':'取餐：')+(o.pickup||'盡快'), 24, true); text('姓名：'+o.name, 20); text('電話：'+o.phone, 20); }
     text('下單：'+o.time, 18); hr();
     o.detail.forEach(function(d){
-      var lh=font(22,true), qw=Math.round(44*S*PSCALE), mw=Math.round(70*S*PSCALE), sub='$'+d.sub;
+      var lh=font(22,true), qw=Math.round(44*S*PSCALE), mw=Math.round(84*S*PSCALE), sub=yuan(d.sub);
       g.fillText(d.qty+'×', P, y); var rw=g.measureText(sub).width; g.fillText(sub, W-P-rw, y);
       var lines = wrap(d.label, W-2*P-qw-mw); lines.forEach(function(l){ g.fillText(l, P+qw, y); y+=lh; });
       if(d.extras.length){ var lh2=font(19,false); wrap(d.extras.join(' / '), W-2*P-qw).forEach(function(l){ g.fillText(l, P+qw, y); y+=lh2; }); }
@@ -596,7 +597,7 @@ function receiptCanvas(list){
       y+=Math.round(4*S);
     });
     hr(); if(o.note){ text('整單備註：'+o.note, 21, true); hr(); }
-    lr('合計', '$'+o.total, 28, true); text(isCounter(o)?'已付款・謝謝光臨':'到店付款・謝謝光臨', 18, false, 'c');
+    lr('合計', yuan(o.total), 28, true); text(isCounter(o)?'已付款・謝謝光臨':'到店付款・謝謝光臨', 18, false, 'c');
     y += Math.round(70*S);                       // 手撕留白，撕紙時不會撕到字
     if(k<copies-1 || list.length>1){ hr(); y+=Math.round(20*S); }
   }});
@@ -709,10 +710,10 @@ function receiptHtml(o){
   h += '<div>下單：'+esc(o.time)+'</div><hr><table>';
   o.detail.forEach(function(d){
     h += '<tr><td class="q">'+d.qty+'×</td><td>'+esc(d.label)+(d.extras.length?'<div class="ex">'+esc(d.extras.join(' / '))+'</div>':'')
-       + (d.tl?'<div class="ex">'+esc(d.tl)+'</div>':'') + (d.note?'<div class="note">※'+esc(d.note)+'</div>':'')+'</td><td class="m">$'+d.sub+'</td></tr>';
+       + (d.tl?'<div class="ex">'+esc(d.tl)+'</div>':'') + (d.note?'<div class="note">※'+esc(d.note)+'</div>':'')+'</td><td class="m">'+yuan(d.sub)+'</td></tr>';
   });
   h += '</table><hr>' + (o.note?'<div class="note">整單備註：'+esc(o.note)+'</div><hr>':'')
-    + '<div class="tot"><span>合計</span><span>$'+o.total+'</span></div><div class="c" style="margin-top:4px">'+(isCounter(o)?'已付款':'到店付款')+'・謝謝光臨</div>';
+    + '<div class="tot"><span>合計</span><span>'+yuan(o.total)+'</span></div><div class="c" style="margin-top:4px">'+(isCounter(o)?'已付款':'到店付款')+'・謝謝光臨</div>';
   return h;
 }
 function testPrint(list){
