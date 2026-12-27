@@ -20,6 +20,7 @@
   button { cursor:pointer; }
   .top { background:var(--ink); color:#fff; padding:10px 14px; position:sticky; top:0; z-index:5; }
   .top h1 { font-size:17px; margin:0 0 8px; }
+  .top .back { float:right; color:#fff; font-size:14px; font-weight:700; text-decoration:none; border:1px solid rgba(255,255,255,.7); border-radius:14px; padding:3px 11px; margin-top:-1px; }
   .top input { width:100%; font-size:16px; padding:9px 11px; border-radius:10px; border:0; }
   .flt { display:flex; gap:6px; margin-top:8px; }
   .flt button { flex:1; padding:8px 4px; border-radius:10px; border:0; background:#4a3d33; color:#ddd; font-size:14px; font-weight:700; }
@@ -109,7 +110,7 @@ function login(pw){
 /* ---------- 清單 ---------- */
 function draw(){
   var n = { all: ITEMS.length, on:0, hidden:0, off:0 }; ITEMS.forEach(function(it){ n[it.state]++; });
-  var h = '<div class="top"><h1>🍳 菜單管理</h1><input id="q" placeholder="🔍 搜尋品名或類別" value="'+esc(Q)+'">'
+  var h = '<div class="top"><h1>🍳 菜單管理<a class="back" href="../">← 後台</a></h1><input id="q" placeholder="🔍 搜尋品名或類別" value="'+esc(Q)+'">'
     + '<div class="flt">'+[['all','全部'],['on','上架'],['hidden','隱藏'],['off','下架']].map(function(f){ return '<button data-f="'+f[0]+'" class="'+(F===f[0]?'on':'')+'">'+f[1]+' '+n[f[0]]+'</button>'; }).join('')+'</div></div><div class="wrap">';
   h += '<div class="note">點品項就能改價錢、加購、口味。存檔後客人點餐頁馬上更新；櫃台語音點餐重新打開頁面就會看到。<b style="color:var(--hid)">隱藏</b>＝客人看不到，只有櫃台、語音點餐、套餐點得到。</div>';
   var q = Q.trim(), list = ITEMS.filter(function(it){ return (F==='all' || it.state===F) && (!q || it.name.indexOf(q)>=0 || it.cat.indexOf(q)>=0); });
