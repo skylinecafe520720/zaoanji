@@ -565,9 +565,16 @@ function teachSave(x){
 function startMic(){
   if(!SR){ toast('這支手機的瀏覽器不支援語音辨識'); return; }
   MIC = true; unlockTts(); keepAwake();
-  if(!REC){
-    REC = new SR(); REC.lang = 'zh-TW'; REC.continuous = true; REC.interimResults = true; REC.maxAlternatives = 1;
+  if(!REC) makeRec();
+  recStart(); draw();
+}
+var REC_EVT = 0;                 // 語音辨識最後一次有動靜的時間（看門狗用）
+function recAlive(){ REC_EVT = Date.now(); }
+function makeRec(){
+    var rec = REC = new SR(); REC.lang = 'zh-TW'; REC.continuous = true; REC.interimResults = true; REC.maxAlternatives = 1;
+    REC.onaudiostart = REC.onspeechstart = recAlive;
     REC.onresult = function(ev){
+      recAlive();
       var interim = '';
       for(var i=ev.resultIndex; i<ev.results.length; i++){
         var r = ev.results[i], t = zh(r[0].transcript);     // 簡體字先轉繁體
@@ -576,12 +583,22 @@ function startMic(){
       if(interim) setHeard(interim, false);
     };
     REC.onerror = function(ev){ if(ev.error==='not-allowed' || ev.error==='service-not-allowed'){ MIC=false; toast('沒有麥克風權限，請在瀏覽器允許使用麥克風'); draw(); } };
-    REC.onstart = function(){ REC_RUNNING = true; };
-    REC.onend = function(){ REC_RUNNING = false; if(MIC && !SPEAKING) setTimeout(recStart, 250); };
-  }
-  recStart(); draw();
+    REC.onstart = function(){ if(REC !== rec) return; REC_RUNNING = true; recAlive(); micPill(); };
+    REC.onend = function(){ if(REC !== rec) return; REC_RUNNING = false; micPill(); if(MIC && !SPEAKING) setTimeout(recStart, 80); };
 }
-function recStart(){ if(!MIC || SPEAKING || REC_RUNNING) return; try{ REC.start(); }catch(e){} }
+function recStart(){ if(!MIC || SPEAKING || REC_RUNNING) return; REC_TRY = Date.now(); try{ REC.start(); }catch(e){} }
+var REC_TRY = 0;
+// 收音看門狗：麥克風卡住（沒在收、也沒自動重開，或很久都沒動靜）就整個重建，不用切出 App 再切回來
+setInterval(function(){
+  if(!MIC || SPEAKING || !REC) return;
+  var now = Date.now();
+  var stuckOff = !REC_RUNNING && now - REC_TRY > 3000;          // 該重開卻沒開起來
+  var stuckOn = REC_RUNNING && now - REC_EVT > 30000;           // 開著但 30 秒都沒任何聲音事件
+  if(!stuckOff && !stuckOn) return;
+  try{ REC.onend = null; REC.abort(); }catch(e){}
+  REC_RUNNING = false; makeRec(); micPill(); recStart();
+}, 2000);
+function micPill(){ var el = $('micPill'); if(el) el.textContent = !MIC ? '🎤 未收音' : (REC_RUNNING || SPEAKING ? '🎤 收音中' : '🎤 重新收音中'); }
 function stopMic(){ MIC = false; try{ REC && REC.abort(); }catch(e){} draw(); }
 function keepAwake(){ if(!('wakeLock' in navigator) || WAKELOCK) return; navigator.wakeLock.request('screen').then(function(l){ WAKELOCK=l; l.addEventListener('release', function(){ WAKELOCK=null; }); }).catch(function(){}); }
 document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='visible' && MIC){ keepAwake(); recStart(); } });
@@ -656,7 +673,7 @@ function localTypeCmd(t){
   else if(/^(外帶|外帶的|帶走|要帶走|外帶喔)$/.test(t)){ TYPE = '外帶'; TABLE = ''; }
   else return false;
   TYPE_TS = Date.now(); setHeard(t, true); draw();
-  say(TYPE);
+  beep(1100); toast(TYPE);                      // 不用語音播報，麥克風不會中斷
   return true;
 }
 
@@ -689,7 +706,7 @@ function localIndexCmd(t){
   }
   if(!ops.length) return false;
   var bad = ops.filter(function(o){ return o.idx > CART.length; });
-  if(bad.length){ say('沒有第' + ordZh(bad[0].idx) + '項，目前只有' + qtyZh(CART.length) + '項'); return true; }
+  if(bad.length){ beep(440); toast('沒有第' + ordZh(bad[0].idx) + '項，目前只有' + qtyZh(CART.length) + '項'); return true; }
   var refs = ops.map(function(o){ return { op:o, x:CART[o.idx-1] }; }), msgs = [];
   refs.forEach(function(r){
     var o = r.op, x = r.x, i = CART.indexOf(x); if(i < 0) return;
@@ -702,7 +719,7 @@ function localIndexCmd(t){
   VLOG.text.push(t);
   VLOG.ai = CART.map(function(x){ return x.name + (extrasOf(x).length ? '（'+extrasOf(x).join('/')+'）' : '') + 'x' + x.qty; }).join('、');
   setHeard(t, true); draw(); setTimeout(function(){ FLASH = -1; draw(); }, 1200);
-  say(msgs.join('；'));
+  beep(1100); toast(msgs.join('；'));
   return true;
 }
 function viaSummary(){
@@ -749,6 +766,22 @@ setInterval(function(){
   var sk = document.getElementById('skipBtn'); if(sk && PARSING && secs(PARSE_AT) >= SKIP_AFTER) sk.hidden = false;
 }, 500);
 var PARSE_LIMIT = 20000;   // 辨識超過 20 秒就放棄，回到可以繼續點餐
+// 很長（8 個字以上）又沒有任何菜單／學習表裡的兩個字詞 → 當作聊天
+var CHAT_MIN = 8, BIG_K = '', BIG = null;
+function isChat(t){
+  t = String(t || '').replace(/[\s，,。、]/g, '');
+  if(t.length < CHAT_MIN) return false;
+  var k = MENU_LIST.length + '|' + (LEX.aliases||[]).length + '|' + (LEX.combos||[]).length;
+  if(k !== BIG_K){
+    BIG_K = k; BIG = {};
+    var add = function(w){ w = String(w || ''); for(var i=0; i+1<w.length; i++) BIG[w.substr(i, 2)] = 1; };
+    MENU_LIST.forEach(function(it){ add(it.name); (it.addons||[]).forEach(function(a){ add(a.name); }); });
+    (LEX.aliases||[]).forEach(function(a){ add(a.say); }); (LEX.combos||[]).forEach(function(c){ add(c.say); });
+    ['內用','外帶','加蛋','大杯','中杯','小杯','大冰','中冰','小冰','大熱','中熱','大溫','中溫','去冰','少冰','微糖','無糖','半糖','套餐'].forEach(add);
+  }
+  for(var i=0; i+1<t.length; i++) if(BIG[t.substr(i, 2)]) return false;
+  return true;
+}
 var SKIP_AFTER = 0;        // 辨識中一開始就有「略過」按鈕（要等幾秒才出現就改這個數字）
 var PTEXT = '', PTMO = null;
 // 按「略過」：不等雲端了，這句放進「聽不懂」框（可以按 ✏️ 教它 手動選），購物車裡的東西都保留
@@ -764,6 +797,11 @@ function skipParse(){
 function queueParse(t){
   var lm = localTry(t);
   if(lm){ applyLocal(t, lm); return; }            // 學習表／菜單原名就對得到：0.1 秒內加進購物車
+  if(isChat(t)){                                  // 像是聊天：不送 AI，免得卡住後面的點餐
+    if(UNKNOWN.indexOf(t) < 0) UNKNOWN.push(t);
+    VLOG.text.push(t); VLOG.via.push('閒聊'); setHeard(t, true); draw();
+    return;
+  }
   PENDING = PENDING ? PENDING + '，' + t : t; runParse();
 }
 function runParse(){
@@ -773,7 +811,7 @@ function runParse(){
   var tmo = PTMO = setTimeout(function(){
     if(my !== PSEQ || !PARSING) return;
     PSEQ++; PARSING = false; PARSE_AT = 0; WANT_CHECKOUT = false; PENDING = ''; OPS = [];
-    UNKNOWN = [text]; draw();
+    if(UNKNOWN.indexOf(text) < 0) UNKNOWN.push(text); draw();
     toast('辨識超過 20 秒，已停止等待：' + text);
     say('辨識太久，網路可能太慢，請再說一次');
   }, PARSE_LIMIT);
@@ -781,9 +819,10 @@ function runParse(){
     if(my !== PSEQ) return;                 // 已經超時放棄，晚到的結果不要用
     CART = r.items || []; replayOps();
     VLOG.via.push(r.via || 'AI'); setHeard(text, true, r.via || 'AI');
-    if(r.via === 'AI 關閉' && (r.unknown||[]).length) say('對不上：' + r.unknown.join('、'));
+    if(r.via === 'AI 關閉' && (r.unknown||[]).length){ beep(440); toast('對不上：' + r.unknown.join('、')); }
     if(TYPE_TS < sentAt){ if(r.type) TYPE = r.type; }   // 等雲端時又說了內用／外帶，以後說的為準
-    UNKNOWN = r.unknown || []; SUGG = {}; (r.suggest||[]).forEach(function(g){ SUGG[g.say] = g.cands || []; });
+    (r.unknown || []).forEach(function(u){ if(UNKNOWN.indexOf(u) < 0) UNKNOWN.push(u); });   // 前面還沒處理的保留
+    (r.suggest||[]).forEach(function(g){ SUGG[g.say] = g.cands || []; });
     var soNew = CART.filter(function(x){ var k = x.id+'|'+x.name; if(!SOLD[k] || SO_WARNED[k]) return false; SO_WARNED[k] = 1; return true; });
     if(soNew.length) say(soNew.map(function(x){ return x.name; }).join('、') + '今天已完售，請確認');
     VLOG.ai = CART.map(function(x){ return x.name + (extrasOf(x).length ? '（'+extrasOf(x).join('/')+'）' : '') + 'x' + x.qty; }).join('、');
