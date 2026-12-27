@@ -164,7 +164,7 @@ function login(){
     $('pageStyle').textContent = info.paper===58
       ? '@page { size: 58mm auto; margin: 0; } .rc { width: 48mm; }'
       : '@page { size: 80mm auto; margin: 0; } .rc { width: 72mm; }';
-    drawShell(); refresh(); POLL = setInterval(refresh, 5000); keepAwake(); if(AIVOICE) loadVoice();
+    drawShell(); refresh(); IDLE = !activeNow(); POLL = setInterval(tick, 5000); if(!IDLE) keepAwake(); if(AIVOICE) loadVoice();
     if(MODE==='serial') serialAuto().then(function(){ syncSw(); drawPending(); if(AUTO) enqueueUnprinted(); });
   }).catch(function(e){ showLogin(e.message); });
 }
@@ -313,6 +313,7 @@ function syncSw(){
 }
 
 function refresh(){
+  LAST_POLL = Date.now();
   call('adminGetOrders', PW).then(function(list){
     var fresh = [];
     list.forEach(function(o){ if(!SEEN[o.row]){ SEEN[o.row]=1; if(!FIRST) fresh.push(o); } });
@@ -325,7 +326,7 @@ function refresh(){
     $('stat').innerHTML = '最後更新 '+new Date().toLocaleTimeString()+'　｜　今日 '+list.filter(function(o){return o.status!=='取消';}).length+' 單　營業額 $'
       + list.filter(function(o){return o.status!=='取消';}).reduce(function(a,b){return a+b.total;},0)
       + (AUTO?'　｜　<b style="color:'+(MODE==='serial'&&!SER.ok?'#b33':'#2c7a3d')+'">'+(MODE==='serial'?(SER.ok?'藍牙直連自動出單中':'出單機未連線'):MODE==='rawbt'?(RAW_AUTO?'RawBT 自動出單中':'新單點一下出單'):'自動列印中')+'</b>（這台裝置）':'')
-      + (WAKE?'　｜　螢幕常亮':'');
+      + (WAKE?'　｜　螢幕常亮':'') + (IDLE?'　｜　<b style="color:#777">非營業時間・每 1 分鐘檢查新單</b>':'');
   }).catch(function(e){
     if(/密碼/.test(e.message)){ clearInterval(POLL); showLogin(e.message); return; }
     $('stat').innerHTML = '<span style="color:#b33">連線失敗，自動重試中…（'+esc(e.message)+'）</span>';
@@ -680,11 +681,25 @@ function escposRaster(canvas){ // 圖片轉 ESC/POS 點陣（GS v 0），分段�
 
 
 /* ---------- 螢幕常亮（手機當主機） ---------- */
+// 營業時間（開店前 15 分鐘～打烊後 30 分鐘）每 5 秒檢查新單、螢幕常亮；其他時間或店休每 1 分鐘、讓螢幕休眠
+var LAST_POLL = 0, IDLE = false;
+function hm_(s){ var m = /^(\d{1,2}):(\d{2})/.exec(s||''); return m ? (+m[1])*60 + (+m[2]) : null; }
+function inHours(){
+  var o = hm_(INFO.openTime||'06:00'), c = hm_(INFO.closeTime||'13:00'); if(o===null || c===null) return true;
+  var d = new Date(), n = d.getHours()*60 + d.getMinutes(); o = (o - 15 + 1440) % 1440; c = (c + 30) % 1440;
+  return o <= c ? (n >= o && n <= c) : (n >= o || n <= c);
+}
+function activeNow(){ return INFO.status !== 'holiday' && inHours(); }
+function tick(){
+  var act = activeNow();
+  if(act === IDLE){ IDLE = !act; if(act){ keepAwake(); LAST_POLL = 0; } else if(WAKE){ try { WAKE.release(); } catch(e){} WAKE = null; } }
+  if(Date.now() - LAST_POLL >= (act ? 5000 : 60000)) refresh();
+}
 function keepAwake(){
   if(!('wakeLock' in navigator)) return;
   navigator.wakeLock.request('screen').then(function(l){ WAKE=l; l.addEventListener('release', function(){ WAKE=null; }); }).catch(function(){});
 }
-document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='visible' && PW){ keepAwake(); if(MODE==='serial' && !SER.ok) serialAuto(true); refresh(); } });
+document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='visible' && PW){ if(!IDLE) keepAwake(); if(MODE==='serial' && !SER.ok) serialAuto(true); refresh(); } });
 
 function receiptHtml(o){
   var h = '<div class="c store">'+esc(INFO.store)+'</div><div class="c">'+esc(INFO.phone||'')+'</div><hr>'
