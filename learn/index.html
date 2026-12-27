@@ -95,7 +95,8 @@
 <script>
 var BASE = "https://script.google.com/macros/s/AKfycbyqKHFdCgHrHL3bkHUS9JpVOq0qM2b4fpIz4S6YEVbTZ7F_nCnlGVVzMXzBAwFS0jQJ/exec";
 var AIOFF = false; try{ AIOFF = localStorage.getItem('learn_ai_off') === '1'; }catch(e){}
-var PW = '', MENU = null, BYID = {}, ITEMS = [], ALIASES = [], LOGS = [], COMBOS = [];
+var PEND_TEACH = null;
+var PW = '', MENU = null, BYID = {}, ITEMS = [], ALIASES = [], LOGS = [], COMBOS = [], PEND = [];   // PEND：櫃台聽不懂、還沒教的說法
 var TAB = 'test', TEXT = '', RES = null, BUSY = false, ERR = '', LIVE = '', LISTEN_AT = 0, BUSY_AT = 0, TSEQ = 0, MIC_MSG = '';
 var SR = window.SpeechRecognition || window.webkitSpeechRecognition, REC = null, LISTEN = false;
 var T = null, DEL_ROW = 0;   // T：教學視窗的暫存
@@ -123,7 +124,7 @@ function showLogin(err){
 function login(pw){
   var b=$('go'); if(b){ b.disabled=true; b.textContent='登入中…'; }
   call('learnInit', pw).then(function(m){
-    PW = pw; ls('admin_pw', pw); MENU = m; ALIASES = m.aliases || []; LOGS = m.logs || []; COMBOS = m.combos || [];
+    PW = pw; ls('admin_pw', pw); MENU = m; ALIASES = m.aliases || []; LOGS = m.logs || []; COMBOS = m.combos || []; PEND = m.pending || [];
     BYID = {}; ITEMS = [];
     m.cats.forEach(function(c){ c.items.forEach(function(it){ it.cat = it.cat || c.name; BYID[it.id] = it; ITEMS.push(it); }); });
     draw();
@@ -134,9 +135,9 @@ function login(pw){
 function extrasOf(x){ var it=BYID[x.id]; return [it && it.specs.length>1 ? x.spec : ''].concat(x.optList||[], (x.addons||[]).map(function(a){return '＋'+a;})).filter(Boolean); }
 function draw(){
   var h = '<div class="top"><h1>🎙 語音測試與學習　<span style="font-size:13px;font-weight:400;opacity:.8">只測試，不會下單、不會印單</span></h1><div class="tabs">'
-    + [['test','測試'],['alias','學習表（'+ALIASES.length+'）'],['combo','套餐（'+COMBOS.length+'）'],['log','櫃台記錄']].map(function(t){ return '<button data-tab="'+t[0]+'" class="'+(TAB===t[0]?'on':'')+'">'+t[1]+'</button>'; }).join('')
+    + [['test','測試'],['todo','待處理'+(pendCount()?'（'+pendCount()+'）':'')],['alias','學習表（'+ALIASES.length+'）'],['combo','套餐（'+COMBOS.length+'）'],['log','櫃台記錄']].map(function(t){ return '<button data-tab="'+t[0]+'" class="'+(TAB===t[0]?'on':'')+'">'+t[1]+'</button>'; }).join('')
     + '</div></div><div class="wrap">';
-  if(TAB==='test') h += drawTest(); else if(TAB==='alias') h += drawAlias(); else if(TAB==='combo') h += drawCombo(); else h += drawLog();
+  if(TAB==='test') h += drawTest(); else if(TAB==='alias') h += drawAlias(); else if(TAB==='combo') h += drawCombo(); else if(TAB==='todo') h += drawTodo(); else h += drawLog();
   $('app').innerHTML = h + '</div>';
   if(TAB==='test'){ var inp=$('txt'); inp.value=TEXT; inp.onkeydown=function(e){ if(e.key==='Enter' && !e.isComposing && e.keyCode!==229) runTest(inp.value); }; }
 }
@@ -274,6 +275,30 @@ function saveCombo(btn){
   }).catch(function(e){ toast(e.message); btn.disabled=false; btn.textContent='💾 存套餐'; });
 }
 
+function pendCount(){ return PEND.reduce(function(a,p){ return a + p.items.length; }, 0); }
+function drawTodo(){
+  var h = '<div class="note">櫃台語音點餐聽不懂的說法會收集在這裡。下面列出那張單最後實際送出的品項和最像的品項，點正確的那一個就存進學習表；都不對就按「教它」，不用學就按「略過」。</div><div class="card">';
+  if(!PEND.length) h += '<div class="empty">🎉 沒有待處理的說法</div>';
+  PEND.forEach(function(p, pi){
+    h += '<div class="lg"><div class="t">'+esc(p.time)+(p.no?'　#'+esc(p.no):'')+'</div><div class="x">「'+esc(p.text)+'」</div>'
+      + (p.final ? '<div class="f">最後送出：'+esc(p.final.replace(/\n/g,'、'))+'</div>' : '');
+    p.items.forEach(function(it, ii){
+      h += '<div style="margin-top:8px"><b>聽不懂「'+esc(it.say)+'」</b>　→ 以後聽到「'+esc(it.core||it.say)+'」當作：<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">'
+        + it.cands.map(function(m, ci){ return '<button class="sm" data-a="pres" data-p="'+pi+'|'+ii+'|'+ci+'">'+esc(m)+'</button>'; }).join('')
+        + '<button class="sm" data-a="pteach" data-p="'+pi+'|'+ii+'">✏️ 教它</button><button class="sm" data-a="pskip" data-p="'+pi+'|'+ii+'" style="opacity:.7">略過</button></div></div>';
+    });
+    h += '</div>';
+  });
+  return h + '</div>';
+}
+function resolvePend(pi, ii, mean, btn){
+  var p = PEND[pi], it = p && p.items[ii]; if(!it) return;
+  if(btn){ btn.disabled = true; btn.textContent = '處理中…'; }
+  call('learnResolve', PW, p.row, it.say, mean||'').then(function(r){
+    PEND = r.pending || []; ALIASES = r.aliases || ALIASES; draw();
+    toast(mean ? '已存：'+(it.core||it.say)+' → '+mean : '已略過「'+it.say+'」');
+  }).catch(function(e){ toast(e.message); draw(); });
+}
 function drawLog(){
   var h = '<div class="note">最近 30 筆櫃台語音點餐。覺得 AI 判斷錯的，按「拿來測試」就會帶到測試頁。</div><div class="card">';
   if(!LOGS.length) h += '<div class="empty">還沒有櫃台語音記錄</div>';
@@ -384,7 +409,7 @@ function pickHtml(){
 function updPrev(){ var mean = meanOf(T); $('tPrev').innerHTML = '以後聽到「<b>'+esc(T.say.trim()||'？')+'</b>」→ 當作 <b>'+esc(mean||'？')+'</b>'; }
 $('teach').addEventListener('click', function(e){
   var b = e.target.closest('button'); if(!b) return; var a=b.dataset.a, v=b.dataset.v;
-  if(a==='close'){ $('mTeach').classList.remove('show'); return; }
+  if(a==='close'){ $('mTeach').classList.remove('show'); PEND_TEACH = null; return; }
   if(a==='saveall'){ saveAll(b); return; }
   if(T && T.mode==='all') return;
   if(T && T.mode==='combo'){ comboClick(b); return; }
@@ -397,7 +422,7 @@ $('teach').addEventListener('click', function(e){
   else return;
   drawTeach();
 });
-$('mTeach').addEventListener('click', function(e){ if(e.target===this) this.classList.remove('show'); });
+$('mTeach').addEventListener('click', function(e){ if(e.target===this){ this.classList.remove('show'); PEND_TEACH = null; } });
 function save(btn){
   var say = T.say.trim(), mean = meanOf(T);
   if(!say){ toast('請填「店員說的」'); return; }
@@ -407,6 +432,7 @@ function save(btn){
   var row = T.row || (dup ? dup.row : 0);
   call('aliasSave', PW, { row: row, say: say, mean: mean, on: T.on, note: T.row ? T.note : undefined }).then(function(list){
     ALIASES = list; $('mTeach').classList.remove('show');
+    if(PEND_TEACH){ var pt = PEND_TEACH; PEND_TEACH = null; call('learnResolve', PW, pt.row, pt.say, '').then(function(r){ PEND = r.pending||[]; draw(); }).catch(function(){}); }
     toast('已存：'+say+' → '+mean);
     if(TAB==='test' && TEXT) runTest(TEXT); else draw();
   }).catch(function(e){ toast(e.message); btn.disabled=false; btn.textContent='💾 存進學習表'; });
@@ -492,7 +518,12 @@ function saveRows(todo, btn, after){
 document.addEventListener('click', function(e){
   var b = e.target.closest('#app button'); if(!b) return;
   var a = b.dataset.a, row = +b.dataset.row;
-  if(b.dataset.tab){ TAB = b.dataset.tab; DEL_ROW = 0; draw(); if(TAB==='log') refreshLogs(); return; }
+  if(b.dataset.tab){ TAB = b.dataset.tab; DEL_ROW = 0; draw(); if(TAB==='log' || TAB==='todo') refreshLogs(); return; }
+  if(a==='pres' || a==='pskip' || a==='pteach'){ var pp = b.dataset.p.split('|').map(Number), pit = PEND[pp[0]] && PEND[pp[0]].items[pp[1]]; if(!pit) return;
+    if(a==='pres') resolvePend(pp[0], pp[1], pit.cands[pp[2]], b);
+    else if(a==='pskip') resolvePend(pp[0], pp[1], '', b);
+    else { PEND_TEACH = { row: PEND[pp[0]].row, say: pit.say }; openTeach({ say: pit.core || pit.say }); }
+    return; }
   if(a!=='del' && a!=='cdel') DEL_ROW = 0;
   if(a==='mic') mic();
   else if(a==='type') runTest($('txt').value);
@@ -520,7 +551,7 @@ document.addEventListener('click', function(e){
   }
   else if(a==='uselog'){ var l = LOGS[+b.dataset.i]; if(l) runTest(l.text); }
 });
-function refreshLogs(){ call('learnInit', PW).then(function(m){ LOGS = m.logs||[]; ALIASES = m.aliases||ALIASES; COMBOS = m.combos||COMBOS; if(TAB!=='test') draw(); }).catch(function(){}); }
+function refreshLogs(){ call('learnInit', PW).then(function(m){ LOGS = m.logs||[]; PEND = m.pending||[]; ALIASES = m.aliases||ALIASES; COMBOS = m.combos||COMBOS; if(TAB!=='test') draw(); }).catch(function(){}); }
 
 var saved = ls('admin_pw'); if(saved) { showLogin(''); login(saved); } else showLogin('');
 </script>
