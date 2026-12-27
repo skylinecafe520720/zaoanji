@@ -583,21 +583,22 @@ function makeRec(){
       }
       if(interim) setHeard(interim, false);
     };
-    REC.onerror = function(ev){ if(ev.error==='not-allowed' || ev.error==='service-not-allowed'){ MIC=false; toast('沒有麥克風權限，請在瀏覽器允許使用麥克風'); draw(); } };
-    REC.onstart = function(){ if(REC !== rec) return; REC_RUNNING = true; recAlive(); micPill(); };
-    REC.onend = function(){ if(REC !== rec) return; REC_RUNNING = false; micPill(); if(MIC && !SPEAKING) setTimeout(recStart, 80); };
+    REC.onerror = function(ev){ if(REC === rec) REC_WAIT = false; if(ev.error==='not-allowed' || ev.error==='service-not-allowed'){ MIC=false; toast('沒有麥克風權限，請在瀏覽器允許使用麥克風'); draw(); } };
+    REC.onstart = function(){ if(REC !== rec) return; REC_WAIT = false; REC_EVER = true; REC_RUNNING = true; recAlive(); micPill(); };
+    REC.onend = function(){ if(REC !== rec) return; REC_WAIT = false; REC_RUNNING = false; micPill(); if(MIC && !SPEAKING) setTimeout(recStart, 80); };
 }
-function recStart(){ if(!MIC || SPEAKING || REC_RUNNING) return; REC_TRY = Date.now(); try{ REC.start(); }catch(e){} }
-var REC_TRY = 0;
+function recStart(){ if(!MIC || SPEAKING || REC_RUNNING || REC_WAIT) return; REC_TRY = Date.now(); try{ REC.start(); REC_WAIT = true; }catch(e){} }
+var REC_TRY = 0, REC_WAIT = false, REC_EVER = false;   // REC_EVER：這次打開頁面後已經成功收音過（權限已經給了）
+   // REC_WAIT：已經叫它開始，還在等它開好（第一次開會先問麥克風權限，可能要好幾秒）
 // 收音看門狗：麥克風卡住（沒在收、也沒自動重開，或很久都沒動靜）就整個重建，不用切出 App 再切回來
 setInterval(function(){
   if(!MIC || SPEAKING || !REC) return;
   var now = Date.now();
-  var stuckOff = !REC_RUNNING && now - REC_TRY > 3000;          // 該重開卻沒開起來
+  var stuckOff = !REC_RUNNING && now - REC_TRY > (!REC_WAIT ? 3000 : REC_EVER ? 5000 : 20000);   // 該重開卻沒開起來；第一次開要等權限詢問，多等一下不要打斷
   var stuckOn = REC_RUNNING && now - REC_EVT > 30000;           // 開著但 30 秒都沒任何聲音事件
   if(!stuckOff && !stuckOn) return;
   try{ REC.onend = null; REC.abort(); }catch(e){}
-  REC_RUNNING = false; makeRec(); micPill(); recStart();
+  REC_RUNNING = false; REC_WAIT = false; makeRec(); micPill(); recStart();
 }, 2000);
 function micPill(){ var el = $('micPill'); if(el) el.textContent = !MIC ? '🎤 未收音' : (REC_RUNNING || SPEAKING ? '🎤 收音中' : '🎤 重新收音中'); }
 function stopMic(){ MIC = false; try{ REC && REC.abort(); }catch(e){} draw(); }
