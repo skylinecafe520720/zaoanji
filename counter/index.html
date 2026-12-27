@@ -116,6 +116,7 @@ var WAKELOCK = null, EDIT_I = -1;
 
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function yuan(n){ return n + '元'; }             // 金額一律寫「55元」（新台幣）
 function ls(k,v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v); }catch(e){ return null; } }
 AIOFF = ls('ai_off') === '1'; SOCMD = ls('so_cmd') !== '0';
 function toast(t){ var el=$('toast'); el.textContent=t; el.style.display='block'; clearTimeout(toast._t); toast._t=setTimeout(function(){ el.style.display='none'; }, 3000); }
@@ -433,9 +434,9 @@ function drawNow(){
        + (ex.length ? '<div class="ex">'+esc(ex.join(' / '))+'</div>' : '')
        + miss.map(function(m){ return '<span class="miss">請選'+esc(m)+'</span>'; }).join('')
        + (x.note ? '<div class="nt">※'+esc(x.note)+'</div>' : '') + '</div>'
-       + '<div class="r"><div class="pr">$'+unitOf(x)*x.qty+'</div><div class="q"><button data-q="'+i+'" data-d="-1">−</button><span>'+x.qty+'</span><button data-q="'+i+'" data-d="1">+</button><button class="del" data-del="'+i+'">✕</button></div></div></div>';
+       + '<div class="r"><div class="pr">'+yuan(unitOf(x)*x.qty)+'</div><div class="q"><button data-q="'+i+'" data-d="-1">−</button><span>'+x.qty+'</span><button data-q="'+i+'" data-d="1">+</button><button class="del" data-del="'+i+'">✕</button></div></div></div>';
   });
-  if(CART.length) h += '<div class="tot"><span>合計</span><span>$'+total()+'</span></div>';
+  if(CART.length) h += '<div class="tot"><span>合計</span><span>'+yuan(total())+'</span></div>';
   h += '</div>';
   UNKNOWN.forEach(function(u, ui){
     var cs = SUGG[u] || [];
@@ -446,7 +447,7 @@ function drawNow(){
   });
   if(MENU && !MENU.aiReady) h += '<div class="warn">尚未設定 AI 金鑰，語音無法辨識品項。</div>';
   h += '<div class="typer"><input id="typed" placeholder="也可以打字點餐，例如：兩個蛋堡加蛋"><button id="bType">加入</button></div>';
-  if(LAST) h += '<div class="last">上一張：<b>#'+esc(LAST.no)+'</b>　$'+LAST.total+'　'+esc(LAST.type)+'　已送出</div>';
+  if(LAST) h += '<div class="last">上一張：<b>#'+esc(LAST.no)+'</b>　'+yuan(LAST.total)+'　'+esc(LAST.type)+'　已送出</div>';
   h += '<div class="help">語音指令：<b>'+esc(WAKE.join('／'))+'</b> 開始點單 ・ <b>結帳</b> 念明細和金額，等確認 ・ <b>確認</b> 送出 ・ <b>修改／追加</b> 回到點單 ・ <b>整張取消</b> ・ <b>補印</b> 上一張再印一次<br><b>內用</b>、<b>外帶</b> 隨時可說（結帳後也可以）<br>'+(SOCMD?'<b>蛋堡完售</b>、<b>蛋堡恢復</b> 設定今日完售（客人點餐頁會顯示完售）<br>':'')+'喊項次直接改：<b>第二項刪除</b>、<b>第一項加一</b>、<b>第一項減一</b>、<b>第三項改兩份</b><br>右上角 <b>🤖 AI 開／關</b>：關掉時只用學習表和菜單原名辨識，不花 token<br>品項可以點一下修改規格、糖度、冰塊、加購。</div>';
   h += '</div><div class="bar"><button class="b1" id="bOrder">🎤 點餐</button><button class="b2" id="bPay" '+(CART.length?'':'disabled')+'>'+(MODE==='confirm'?'確認送出':'結帳')+'</button>'
      + '<button class="b3" id="bCancel">'+(MODE==='confirm'?'修改':'取消')+'</button><button class="b4" id="bRe" '+(LAST?'':'disabled')+'>補印</button></div>';
@@ -493,9 +494,9 @@ function setHeard(t, final, via){
 function openEdit(i){
   EDIT_I = i; var x = CART[i], it = BYID[x.id]; if(!it) return;
   var h = '<h3>'+esc(it.name)+'</h3><div style="color:var(--mut);font-size:13px">'+esc(it.cat)+'</div>';
-  if(it.specs.length>1) h += '<div class="sec"><div class="t">規格</div><div class="chips">'+it.specs.map(function(s){ return '<button class="chip '+(x.spec===s.name?'on':'')+'" data-k="spec" data-v="'+esc(s.name)+'">'+esc(s.name)+'　$'+s.price+'</button>'; }).join('')+'</div></div>';
+  if(it.specs.length>1) h += '<div class="sec"><div class="t">規格</div><div class="chips">'+it.specs.map(function(s){ return '<button class="chip '+(x.spec===s.name?'on':'')+'" data-k="spec" data-v="'+esc(s.name)+'">'+esc(s.name)+'　'+yuan(s.price)+'</button>'; }).join('')+'</div></div>';
   it.optGroups.forEach(function(g,gi){ h += '<div class="sec"><div class="t">'+optTitle(g)+'</div><div class="chips">'+g.map(function(o){ return '<button class="chip '+((x.optList||[])[gi]===o?'on':'')+'" data-k="opt" data-g="'+gi+'" data-v="'+esc(o)+'">'+esc(o)+'</button>'; }).join('')+'</div></div>'; });
-  if(it.addons.length) h += '<div class="sec"><div class="t">加購（可複選）</div><div class="chips">'+it.addons.map(function(a){ return '<button class="chip '+((x.addons||[]).indexOf(a.name)>=0?'on':'')+'" data-k="add" data-v="'+esc(a.name)+'">'+esc(a.name)+'　+$'+a.price+'</button>'; }).join('')+'</div></div>';
+  if(it.addons.length) h += '<div class="sec"><div class="t">加購（可複選）</div><div class="chips">'+it.addons.map(function(a){ return '<button class="chip '+((x.addons||[]).indexOf(a.name)>=0?'on':'')+'" data-k="add" data-v="'+esc(a.name)+'">'+esc(a.name)+'　+'+yuan(a.price)+'</button>'; }).join('')+'</div></div>';
   h += '<div class="sec"><div class="t">備註</div><input id="eNote" style="width:100%;font-size:16px;padding:10px;border:2px solid var(--line);border-radius:10px" value="'+esc(x.note||'')+'"></div>';
   h += '<button class="ok" data-k="ok">完成</button>';
   $('edit').innerHTML = h; $('mEdit').classList.add('show');
