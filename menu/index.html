@@ -87,7 +87,7 @@ function call(fn){
     .then(function(r){ if(!r.ok) throw new Error('伺服器回應 '+r.status); return r.json(); })
     .then(function(j){ if(!j.ok) throw new Error(j.error||'發生錯誤'); return j.data; });
 }
-function priceText(it){ return it.specs.map(function(s){ return (s.name? s.name+' ' : '')+'$'+s.price; }).join('　'); }
+function priceText(it){ return it.specs.map(function(s){ return (s.name? s.name+' ' : '')+s.price+'元'; }).join('　'); }
 function parseAdd(raw){ return String(raw||'').split(/[,，、]/).map(function(p){ var m = p.split(/[=＝:：]/); return { name: (m.length>1?m[0]:'').trim(), price: String(Number(m[m.length-1])) }; }).filter(function(a){ return a.name && a.price!=='NaN'; }); }
 function parseOpts(raw){ return String(raw||'').split(/[;；]/).map(function(g){ return g.split(/[,，、]/).map(function(o){ return o.trim(); }).filter(Boolean).join(', '); }).filter(Boolean); }
 function catFirst(cat){ return ITEMS.find(function(x){ return x.cat === cat; }); }
@@ -154,13 +154,13 @@ function drawEdit(){
   if(!E.multi) h += '<div class="sp" style="grid-template-columns:1fr"><input type="number" inputmode="numeric" min="0" data-p="0" value="'+esc(E.specs[0].price)+'" placeholder="價錢，例如 35"></div>';
   else {
     h += '<div class="sp" style="margin-top:0;font-size:13px;color:var(--mut)"><span>規格名稱（例如 小、中、大、吐司、厚片）</span><span>價錢</span><span></span></div>';
-    E.specs.forEach(function(s,i){ h += '<div class="sp"><input data-n="'+i+'" value="'+esc(s.name)+'" placeholder="規格"><input type="number" inputmode="numeric" min="0" data-p="'+i+'" value="'+esc(s.price)+'" placeholder="$"><button data-k="rmsp" data-i="'+i+'">✕</button></div>'; });
+    E.specs.forEach(function(s,i){ h += '<div class="sp"><input data-n="'+i+'" value="'+esc(s.name)+'" placeholder="規格"><input type="number" inputmode="numeric" min="0" data-p="'+i+'" value="'+esc(s.price)+'" placeholder="元"><button data-k="rmsp" data-i="'+i+'">✕</button></div>'; });
     h += '<div style="margin-top:8px"><button class="sm" data-k="addsp">＋ 加一個規格</button></div>';
   }
   h += '</div><div class="sec"><div class="t">狀態</div><div class="seg">'
     + ['on','hidden','off'].map(function(k,i){ return '<button data-st="'+k+'" class="'+(E.state===k?'on on'+(i+1):'')+'">'+ST[k][0]+'<small>'+ST[k][1]+'</small></button>'; }).join('') + '</div></div>';
-  h += '<div class="sec"><div class="t">加購（客人可以加點的，例如 加蛋 $10）</div>';
-  E.adds.forEach(function(a,i){ h += '<div class="sp"><input data-an="'+i+'" value="'+esc(a.name)+'" placeholder="例如：加蛋"><input type="number" inputmode="numeric" min="0" data-ap="'+i+'" value="'+esc(a.price)+'" placeholder="$"><button data-k="rmadd" data-i="'+i+'">✕</button></div>'; });
+  h += '<div class="sec"><div class="t">加購（客人可以加點的，例如 加蛋 10元）</div>';
+  E.adds.forEach(function(a,i){ h += '<div class="sp"><input data-an="'+i+'" value="'+esc(a.name)+'" placeholder="例如：加蛋"><input type="number" inputmode="numeric" min="0" data-ap="'+i+'" value="'+esc(a.price)+'" placeholder="元"><button data-k="rmadd" data-i="'+i+'">✕</button></div>'; });
   h += '<div style="margin-top:8px"><button class="sm" data-k="addadd">＋ 加購項目</button></div></div>';
   h += '<div class="sec"><div class="t">口味選項（每一組客人要選一個；同一組用逗號分開，例如：原味, 辣味）</div>';
   E.optG.forEach(function(g,i){ h += '<div class="sp" style="grid-template-columns:1fr 44px"><input data-og="'+i+'" value="'+esc(g)+'" placeholder="例如：冰, 去冰, 熱"><button data-k="rmopt" data-i="'+i+'">✕</button></div>'; });
