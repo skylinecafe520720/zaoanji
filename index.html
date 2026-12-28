@@ -458,17 +458,17 @@ function noSpeech(no){ return String(no).replace(/\d/g, function(d){ return ZH_D
 function timeSpeech(t){ var m = /^(\d{1,2}):(\d{2})$/.exec(t||''); if(!m) return ''; var h=Number(m[1]), mi=Number(m[2]); return h+'點'+(mi ? mi+'分' : ''); }
 function isCounter(o){ return o.pickup==='櫃台' || o.name==='櫃台'; }
 function isPre(o){ return o.type==='內用' && !o.table && !!o.pickup && !isCounter(o); }   // 到店內用（預先點餐）
-function isNow(o){ return o.type==='外帶' && o.pickup==='現場'; }   // 現場外帶（人在店裡，憑單號取餐）
+function isNow(o){ return o.type==='外帶' && o.pickup==='現場'; }   // 現場點餐（人在店裡，憑單號取餐）
 function typeTag(o){
   if(isPre(o)) return '到店內用' + (o.pickup && o.pickup!=='盡快' ? '　'+o.pickup+' 到' : '　盡快');
-  if(isNow(o)) return '現場外帶';
+  if(isNow(o)) return '現場點餐';
   return (isCounter(o)?'櫃台・':'') + (o.type==='內用' ? '內用'+(o.table?'　第 '+o.table+' 桌':'') : '外帶');
 }
 function orderSpeech(o){
   if(isCounter(o)) return '櫃台單，' + noSpeech(o.no) + '，' + (o.type==='內用' ? '內用' + (o.table ? '，'+o.table+'桌' : '') : '外帶');
   if(isPre(o)){ var tt = timeSpeech(o.pickup); return '新訂單，' + noSpeech(o.no) + '，到店內用，' + (tt ? tt+'到' : '盡快到'); }
   if(o.type==='內用') return '新訂單，' + noSpeech(o.no) + '，內用，' + o.table + '桌';
-  if(isNow(o)) return '新訂單，' + noSpeech(o.no) + '，現場外帶';
+  if(isNow(o)) return '新訂單，' + noSpeech(o.no) + '，現場點餐';
   var t = timeSpeech(o.pickup);
   return '新訂單，' + noSpeech(o.no) + '，外帶，' + (t ? t+'取餐' : '盡快取餐');
 }
@@ -481,7 +481,7 @@ function orderTok(o){
   if(isCounter(o)) return ['櫃台單', ','].concat(noTok(o.no), [',', o.type==='內用' ? '內用' : '外帶'], o.type==='內用' && o.table ? [',', tableTok(o.table)] : []);
   if(isPre(o)){ var tt = timeTok(o.pickup); if(/^\d{1,2}:\d{2}$/.test(o.pickup||'') && !tt) return null; return ['新訂單', ','].concat(noTok(o.no), [',', '到店內用', ','], tt ? tt.concat(['到']) : ['盡快到']); }
   if(o.type==='內用') return ['新訂單', ','].concat(noTok(o.no), [',', '內用', ',', tableTok(o.table)]);
-  if(isNow(o)) return ['新訂單', ','].concat(noTok(o.no), [',', '現場外帶']);
+  if(isNow(o)) return ['新訂單', ','].concat(noTok(o.no), [',', '現場點餐']);
   var t = timeTok(o.pickup); if(/^\d{1,2}:\d{2}$/.test(o.pickup||'') && !t) return null;
   return ['新訂單', ','].concat(noTok(o.no), [',', '外帶', ','], t ? t.concat(['取餐']) : ['盡快取餐']);
 }
