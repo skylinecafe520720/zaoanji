@@ -343,7 +343,7 @@ function s2t_(text, vocab) {
   });
   return out.join('');
 }
-var S2T_WORDS = '裡面 前面 後面 外面 上面 下面 一下 點餐 結帳 買單 取消 整張取消 全部取消 外帶 內用 現場外帶 完售 恢復 補印 確認 送出 修改 不要了 算了';
+var S2T_WORDS = '裡面 前面 後面 外面 上面 下面 一下 點餐 結帳 買單 取消 整張取消 全部取消 外帶 內用 現場點餐 完售 恢復 補印 確認 送出 修改 不要了 算了';
 function zh(t){
   var v = [S2T_WORDS].concat(ITEMS.map(function(it){ return JSON.stringify([it.name, it.specs, it.optGroups, it.addons]); }),
     ALIASES.map(function(a){ return a.say + '\n' + a.mean; }), COMBOS.map(function(c){ return c.say + '\n' + c.mean; })).join('\n');
