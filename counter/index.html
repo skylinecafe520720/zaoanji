@@ -24,6 +24,8 @@
   .pill.on { background:var(--ok); }
   .pill.off { background:var(--bad); }
   .wrap { max-width:720px; margin:0 auto; padding:10px 12px; }
+  .go { display:block; width:100%; margin-top:8px; font-size:20px; font-weight:900; padding:10px 14px; border-radius:14px; border:0; background:#2c7a3d; color:#fff; }
+  .go small { display:block; font-size:12px; font-weight:600; opacity:.85; }
   .status { border-radius:14px; padding:14px 16px; font-size:22px; font-weight:800; text-align:center; background:#e9e3dd; color:#5a4d42; border:3px solid transparent; }
   .status .skip { font-size:18px; font-weight:800; margin-left:8px; padding:6px 14px; border-radius:10px; border:2px solid #234; background:#fff; color:#234; }
   .status small { display:block; font-size:14px; font-weight:400; margin-top:4px; }
@@ -423,6 +425,7 @@ function drawNow(){
   if(MODE==='confirm') h += '<div class="status confirm">請跟客人確認，說「確認」送出<small>說「修改」「追加」或「取消」回到點單 ・ 「整張取消」刪掉這張 ・ 可以直接說「內用」「外帶」</small>'
     + '<div class="cbtns"><button id="bOk">✅ 確認送出</button><button id="bMod">✏️ 修改</button><button id="bKill">🗑 整張取消</button></div></div>';
   else h += '<div class="status '+MODE+'">'+st[0]+(MODE==='busy'?' <b class="sec" data-at="busy">'+secs(BUSY_AT)+' 秒</b>':'')+(PARSING?'　⏳ AI 辨識中 <b class="sec" data-at="parse">'+secs(PARSE_AT)+' 秒</b> <button class="skip" id="skipBtn"'+(secs(PARSE_AT)<SKIP_AFTER?' hidden':'')+'>⏭ 略過</button>':'')+'<small>'+st[1]+'</small></div>';
+  if(MIC && MODE !== 'busy') h += '<button class="go" id="bGo">▶ 繼續點餐<small>念完沒反應、卡住時按這裡</small></button>';   // 停止播報、重開麥克風
   h += '<div class="heard" id="heard">'+HEARD+'</div>';
   h += '<div class="row"><span class="seg"><button data-ty="外帶" class="'+(TYPE==='外帶'?'on':'')+'">外帶</button> <button data-ty="內用" class="'+(TYPE==='內用'?'on':'')+'">內用</button></span>'
      + '</div>';
@@ -457,6 +460,7 @@ function drawNow(){
 function bind(){
   if($('bStart')) $('bStart').onclick = startMic;
   $('micPill').onclick = function(){ if(MIC) stopMic(); else startMic(); };
+  if($('bGo')) $('bGo').onclick = resumeNow;
   $('soPill').onclick = function(){ SOCMD = !SOCMD; ls('so_cmd', SOCMD ? '1' : '0'); draw();
     toast(SOCMD ? '完售指令已開啟：說「蛋堡完售」「蛋堡恢復」' : '完售指令已關閉：說「完售」「恢復」不會改設定'); };
   $('aiPill').onclick = function(){ AIOFF = !AIOFF; ls('ai_off', AIOFF ? '1' : '0'); draw();
@@ -615,8 +619,19 @@ function say(text, done){
   SPEAKING = true; try{ REC && REC.abort(); }catch(e){}
   var u = new SpeechSynthesisUtterance(text); u.lang='zh-TW'; u.rate=1.1; if(VOICE_ZH) u.voice=VOICE_ZH;
   var fin = false, end = function(){ if(fin) return; fin=true; SPEAKING=false; setTimeout(recStart, 200); if(done) done(); };
-  u.onend = end; u.onerror = end; setTimeout(end, 4000 + text.length*350);
+  u.onend = end; u.onerror = end; setTimeout(end, 3000 + text.length*300);
   speechSynthesis.cancel(); speechSynthesis.speak(u);
+  // 有些手機念完不會通知：每 0.3 秒看一下，已經沒在念就當作念完
+  var t0 = Date.now(), chk = setInterval(function(){ if(fin){ clearInterval(chk); return; } if(Date.now()-t0 > 1500 && !speechSynthesis.speaking){ clearInterval(chk); end(); } }, 300);
+}
+// ▶ 繼續點餐：不管現在卡在哪，停掉播報、整個重開麥克風；購物車保留。待命中就直接進入點單
+function resumeNow(){
+  try{ speechSynthesis.cancel(); }catch(e){}
+  SPEAKING = false;
+  try{ if(REC){ REC.onend = null; REC.abort(); } }catch(e){}
+  REC_RUNNING = false; REC_WAIT = false; MIC = true; keepAwake();
+  makeRec(); recStart();
+  if(MODE === 'idle') startOrder(true); else { beep(1100); draw(); }
 }
 function beep(f){ try{ var A=beep.a=beep.a||new (window.AudioContext||window.webkitAudioContext)(); var o=A.createOscillator(), g=A.createGain(); o.frequency.value=f||880; o.connect(g); g.connect(A.destination); g.gain.setValueAtTime(0.25,A.currentTime); g.gain.exponentialRampToValueAtTime(0.001,A.currentTime+0.25); o.start(); o.stop(A.currentTime+0.26); }catch(e){} }
 
