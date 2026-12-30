@@ -232,8 +232,9 @@ function drawState(busyKey){
 var STK = null, STK_AT = 0;
 function stkHtml(){
   var link = '<a href="stock/" style="display:inline-block;padding:8px 14px;border-radius:8px;background:#1f6f8b;color:#fff;font-weight:700;text-decoration:none">打開庫存管理 →</a>';
-  if(!STK || !STK.low) return link;
-  return '<span style="display:block;margin-bottom:6px;color:#c62828;font-weight:700">⚠️ '+STK.low+' 樣低於安全庫存：'+esc(STK.names.join('、'))+(STK.low>STK.names.length?'…':'')+'</span>'+link;
+  if(!STK || (!STK.low && !STK.idle)) return link;
+  return (STK.low ? '<span style="display:block;margin-bottom:6px;color:#c62828;font-weight:700">⚠️ '+STK.low+' 樣低於安全庫存：'+esc(STK.names.join('、'))+(STK.low>STK.names.length?'…':'')+'</span>' : '')
+    + (STK.idle ? '<span style="display:block;margin-bottom:6px;color:#8a5a00;font-weight:700">💤 '+STK.idle+' 樣還有庫存、超過 '+STK.idleDays+' 天沒出庫：'+esc(STK.idleNames.join('、'))+(STK.idle>STK.idleNames.length?'…':'')+'</span>' : '')+link;
 }
 function loadStk(){
   if(Date.now() - STK_AT < 300000) return; STK_AT = Date.now();
