@@ -46,6 +46,13 @@
   .it.low .q { color:var(--bad); }
   .lowtag { font-size:11px; font-weight:800; background:#fde8e8; color:var(--bad); padding:2px 6px; border-radius:6px; margin-left:6px; vertical-align:middle; }
   .flt { display:flex; gap:8px; align-items:center; }
+  .fv { display:flex; gap:6px; margin-top:8px; }
+  .fv button { flex:1; padding:8px 4px; border-radius:10px; border:2px solid var(--line); background:#fff; font-size:14px; font-weight:800; color:#555; }
+  .fv button.on { border-color:#8a5a00; background:#fff6e0; color:#8a5a00; }
+  .idlebox input { width:64px; font-size:17px; font-weight:800; text-align:center; padding:4px; border:2px solid var(--line); border-radius:8px; }
+  .idletag { font-size:11px; font-weight:800; background:#fff1d6; color:#8a5a00; padding:2px 6px; border-radius:6px; margin-left:6px; vertical-align:middle; }
+  .offtag { font-size:11px; font-weight:800; background:#eee; color:#666; padding:2px 6px; border-radius:6px; margin-left:6px; vertical-align:middle; }
+  .it.offit { opacity:.6; }
   .flt input[type=search] { flex:1; min-width:0; font-size:16px; padding:10px; border:2px solid var(--line); border-radius:10px; }
   .addbtn { width:100%; margin-top:10px; padding:13px; font-size:17px; font-weight:800; border:2px dashed var(--stk); border-radius:12px; background:#fff; color:var(--stk); }
   .sum { display:flex; justify-content:space-between; align-items:center; font-size:16px; padding:6px 0; border-bottom:1px dashed var(--line); }
@@ -143,6 +150,7 @@ var XLSX_LIB = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
 var IS_ANDROID = /Android/i.test(navigator.userAgent);
 var UNITS = ['個','顆','包','盒','箱','條','片','瓶','罐','袋','公斤','公克','公升'];
 var PW = '', ITEMS = [], VENDORS = [], TAB = 'scan', MODE = 'in', Q = '', LOWONLY = false, LOG = null, LAST = '', S = null, BUSY = false;
+var IDLE = 30, FV = 'all';   // 久未使用天數；列表篩選：all 全部（不含停用）｜idle 久未使用｜off 已停用
 var CONT = true;
 
 function $(id){ return document.getElementById(id); }
@@ -158,7 +166,12 @@ function call(fn){
 function n2(v){ var n = Math.round(Number(v)*100)/100; return isFinite(n) ? n : 0; }
 function fmt(n){ n = n2(n); return (n % 1 ? n.toFixed(2).replace(/0$/,'') : String(n)); }
 function money(n){ return Math.round(n2(n)).toLocaleString('en-US') + '元'; }
-function isLow(it){ return it.safety > 0 && it.qty <= it.safety; }
+function isLow(it){ return !it.off && it.safety > 0 && it.qty <= it.safety; }
+// 距離最後一次出庫幾天（沒出庫過看最後入庫；都沒有＝null）
+function idleAge(it){ var d = it.lastOut || it.lastIn; if(!d) return null; return Math.floor((Date.parse(today()) - Date.parse(d)) / 86400000); }
+function isIdle(it){ if(it.off || !(it.qty > 0)) return false; var a = idleAge(it); return a === null || a >= IDLE; }
+function isStale(it){ if(it.off || it.qty > 0) return false; var a = idleAge(it); return a !== null && a >= IDLE; }   // 沒庫存又很久沒動：可以考慮停用（從沒進出過的新品項不算）
+function idleText(it){ var a = idleAge(it); return a === null ? '沒有出入庫紀錄' : (it.lastOut ? a+' 天沒出庫' : '入庫後 '+a+' 天沒出庫'); }
 function setVendors(){ $('vlist').innerHTML = VENDORS.map(function(v){ return '<option value="'+esc(v)+'">'; }).join(''); }
 function beep(){ try{ navigator.vibrate && navigator.vibrate(80); var a = new (window.AudioContext||window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 1500; g.gain.value = .15; o.connect(g); g.connect(a.destination); o.start(); setTimeout(function(){ o.stop(); a.close(); }, 120); }catch(e){} }
 
@@ -172,15 +185,15 @@ function showLogin(err){
 }
 function login(pw){
   var b=$('go'); if(b){ b.disabled=true; b.textContent='登入中…'; }
-  call('stockList', pw).then(function(m){ PW = pw; ls('admin_pw', pw); ITEMS = m.items||[]; VENDORS = m.vendors||[]; setVendors(); MODE = ls('stk_mode')==='out' ? 'out' : 'in'; CONT = ls('stk_cont')!=='0'; draw(); })
+  call('stockList', pw).then(function(m){ PW = pw; ls('admin_pw', pw); ITEMS = m.items||[]; VENDORS = m.vendors||[]; IDLE = m.idleDays || 30; setVendors(); MODE = ls('stk_mode')==='out' ? 'out' : 'in'; CONT = ls('stk_cont')!=='0'; draw(); })
     .catch(function(e){ showLogin(e.message); });
 }
 
 /* ---------- 畫面 ---------- */
 function draw(){
-  var low = ITEMS.filter(isLow).length;
+  var low = ITEMS.filter(isLow).length, act = ITEMS.filter(function(x){ return !x.off; }).length;
   var h = '<div class="top"><h1>📦 庫存管理<a class="back" href="../">← 後台</a></h1><div class="tabs">'
-    + [['scan','掃描'],['list','庫存 '+ITEMS.length+(low?'（⚠️'+low+'）':'')],['log','記錄']].map(function(t){ return '<button data-tab="'+t[0]+'" class="'+(TAB===t[0]?'on':'')+'">'+t[1]+'</button>'; }).join('')
+    + [['scan','掃描'],['list','庫存 '+act+(low?'（⚠️'+low+'）':'')],['log','記錄']].map(function(t){ return '<button data-tab="'+t[0]+'" class="'+(TAB===t[0]?'on':'')+'">'+t[1]+'</button>'; }).join('')
     + '</div></div><div class="wrap">';
   if(TAB==='scan') h += drawScan(); else if(TAB==='list') h += drawList(); else h += drawLog();
   $('app').innerHTML = h + '</div>';
@@ -201,14 +214,25 @@ function drawScan(){
   return h;
 }
 function drawList(){
-  var q = Q.trim(), list = ITEMS.filter(function(it){ return (!LOWONLY || isLow(it)) && (!q || it.name.indexOf(q)>=0 || it.code.indexOf(q)>=0 || it.vendor.indexOf(q)>=0); });
-  list.sort(function(a,b){ return (isLow(b)?1:0)-(isLow(a)?1:0); });
+  var q = Q.trim();
+  var list = ITEMS.filter(function(it){
+    if(q){ if(!(it.name.indexOf(q)>=0 || it.code.indexOf(q)>=0 || it.vendor.indexOf(q)>=0)) return false; }   // 搜尋時停用的也找得到
+    else if(FV==='off' ? !it.off : it.off) return false;
+    if(FV==='idle' && !isIdle(it) && !isStale(it)) return false;
+    return !LOWONLY || isLow(it);
+  });
+  var rank = function(it){ return isLow(it) ? 0 : isIdle(it) ? 1 : isStale(it) ? 3 : it.off ? 4 : 2; };
+  list.sort(function(a,b){ var d = rank(a)-rank(b); if(d) return d; if(rank(a)===1||rank(a)===3){ var x = idleAge(a), y = idleAge(b); return (y===null?1e9:y)-(x===null?1e9:x); } return 0; });
+  var nIdle = ITEMS.filter(isIdle).length, nStale = ITEMS.filter(isStale).length, nOff = ITEMS.filter(function(x){ return x.off; }).length;
   var h = '<div class="flt"><input type="search" id="q" placeholder="🔍 品名、編號、廠商" value="'+esc(Q)+'"><label class="chk" style="margin:0"><input type="checkbox" id="lowonly" '+(LOWONLY?'checked':'')+'>只看低庫存</label></div>';
+  h += '<div class="fv">'+[['all','全部'],['idle','💤 久未使用 '+(nIdle+nStale)],['off','已停用 '+nOff]].map(function(t){ return '<button data-fv="'+t[0]+'" class="'+(FV===t[0]?'on':'')+'">'+t[1]+'</button>'; }).join('')+'</div>';
+  if(FV==='idle') h += '<div class="card idlebox"><div>超過 <input id="idleN" type="number" inputmode="numeric" min="1" max="365" value="'+IDLE+'"> 天沒出庫，算「久未使用」 <button class="sm" data-a="idleset">改天數</button></div>'
+    + '<div class="note" style="margin-top:6px">還有庫存的排在最上面，先想辦法用掉（推薦、加料、員工餐），用掉之前先不要再叫貨；過期報廢請用「出庫」，備註寫報廢。沒庫存又很久沒用的，可以點進去按「停用」。</div></div>';
   h += '<div class="two"><button class="addbtn" data-a="new">＋ 新增品項</button><button class="addbtn" data-a="labels">🖨 印 QR 標籤</button></div>'
      + '<button class="addbtn" data-a="import">📥 批量匯入（Excel／貼上）</button><div class="card">';
   if(!list.length) h += '<div class="empty">'+(ITEMS.length?'沒有符合的品項':'還沒有品項，到「掃描」入庫第一樣東西，或按上面新增')+'</div>';
   list.forEach(function(it){
-    h += '<button class="it'+(isLow(it)?' low':'')+'" data-row="'+it.row+'"><span class="nm">'+esc(it.name)+(isLow(it)?'<span class="lowtag">要補貨</span>':'')
+    h += '<button class="it'+(isLow(it)?' low':'')+(it.off?' offit':'')+'" data-row="'+it.row+'"><span class="nm">'+esc(it.name)+(isLow(it)?'<span class="lowtag">要補貨</span>':'')+(isIdle(it)||isStale(it)?'<span class="idletag">💤 '+idleText(it)+'</span>':'')+(it.off?'<span class="offtag">已停用</span>':'')
       + '<small>'+(it.code?'編號 '+esc(it.code):'沒有編號')+(it.safety?'　安全庫存 '+fmt(it.safety):'')+(it.vendor?'　'+esc(it.vendor):'')+'</small></span><span class="q">'+fmt(it.qty)+' '+esc(it.unit)+'</span></button>';
   });
   return h + '</div>';
@@ -263,6 +287,7 @@ document.addEventListener('click', function(e){
   var b = e.target.closest('#app button, #app input[type=checkbox]'); if(!b) return;
   if(b.id==='cont'){ CONT = b.checked; ls('stk_cont', CONT?'1':'0'); return; }
   if(b.id==='lowonly'){ LOWONLY = b.checked; draw(); return; }
+  if(b.dataset.fv){ FV = b.dataset.fv; draw(); return; }
   if(b.dataset.tab){ TAB = b.dataset.tab; if(TAB==='log'){ LOG = null; LDEL = 0; } draw(); return; }
   if(b.dataset.lr){ var rg0 = logRange(); LQ.r = b.dataset.lr; if(LQ.r==='custom' && !LQ.from){ LQ.from = rg0[0]; LQ.to = rg0[1]; } LOG = null; LDEL = 0; draw(); return; }
   if(b.dataset.lt!==undefined){ LQ.type = b.dataset.lt; LOG = null; LDEL = 0; draw(); return; }
@@ -273,6 +298,7 @@ document.addEventListener('click', function(e){
   else if(a==='man') manual();
   else if(a==='labels') openLabels([]);
   else if(a==='import') openImport();
+  else if(a==='idleset'){ var n = parseInt(($('idleN')||{}).value, 10); if(!(n>=1 && n<=365)){ toast('天數要在 1～365 之間'); return; } b.disabled = true; call('stockSetIdleDays', PW, n).then(function(v){ IDLE = v; toast('已改成 '+v+' 天'); draw(); }).catch(function(e){ b.disabled = false; toast(esc(e.message)); }); }
   else if(a==='new') openItem({ row:0, code:'', name:'', unit:'個', safety:0, vendor:'', note:'' }, null);
   else if(b.dataset.row){ var it = ITEMS.find(function(x){ return x.row === +b.dataset.row; }); if(it) openPick(it); }
 });
@@ -555,9 +581,11 @@ function openPick(it){
   S = { k:'pick', it:it };
   var h = '<h3>'+esc(it.name)+'</h3><div class="sub">目前 '+fmt(it.qty)+' '+esc(it.unit)+(it.safety?'　安全庫存 '+fmt(it.safety):'')+(it.code?'　編號 '+esc(it.code):'')+'</div>'
     + (it.vendor||it.price ? '<div class="sub">'+(it.vendor?'廠商 '+esc(it.vendor):'')+(it.price?'　最近單價 '+fmt(it.price):'')+'</div>' : '')
+    + '<div class="sub">最近出庫 '+(it.lastOut||'—')+'　最近入庫 '+(it.lastIn||'—')+(isIdle(it)||isStale(it)?'　<b style="color:#8a5a00">💤 '+idleText(it)+'</b>':'')+'</div>'
+    + (it.off ? '<div class="sub" style="color:var(--bad);font-weight:700">這個品項已停用（列表平常不顯示）</div>' : '')
     + '<div class="btns"><button class="bin" data-k="pin">⬇ 入庫</button><button class="bout" data-k="pout">⬆ 出庫</button></div>'
     + '<div class="btns" style="margin-top:8px"><button class="bstk" data-k="plabel">🖨 印標籤</button><button class="bstk" data-k="pedit">✏️ 修改品項</button></div>'
-    + '<div class="btns" style="margin-top:8px"><button class="bgray" data-k="close">關閉</button></div>';
+    + '<div class="btns" style="margin-top:8px"><button class="'+(it.off?'bin':'bgray')+'" data-k="poff">'+(it.off?'↩ 恢復使用':'⏸ 停用')+'</button><button class="bgray" data-k="close">關閉</button></div>';
   $('sh').innerHTML = h; $('mS').classList.add('show');
 }
 function openItem(it, after, fromScan){
@@ -618,6 +646,7 @@ $('sh').addEventListener('click', function(e){
     if(k==='pin'||k==='pout'){ MODE = k==='pin'?'in':'out'; ls('stk_mode', MODE); openMove(it); S.type = MODE; drawMove(); }
     else if(k==='pedit') openItem(it, null);
     else if(k==='plabel') openLabels([it.row]);
+    else if(k==='poff'){ var on = !it.off; b.disabled = true; call('stockSetOff', PW, it.row, it.name, on).then(function(r){ ITEMS = r.items; $('mS').classList.remove('show'); toast((on?'已停用：':'已恢復：')+esc(it.name)+(on?'<br>要找它：搜尋品名，或看「已停用」':'')); draw(); }).catch(function(e){ b.disabled = false; toast(esc(e.message)); }); }
   } else if(S.k==='item'){
     if(b.dataset.unit){ S.unit = b.dataset.unit; drawItem(); }
     else if(k==='unitx'){ S.unit = ''; drawItem(); var u=$('iUnit'); u && u.focus(); }
