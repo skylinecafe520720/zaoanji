@@ -78,6 +78,26 @@
   .lki { display:flex; align-items:center; gap:8px; padding:8px 10px; border-top:1px solid var(--line); font-size:16px; background:#f3f6fc; }
   .lki:first-child { border-top:0; }
   .lki .kn { flex:1; font-weight:800; }
+  .bsw { display:flex; align-items:center; gap:10px; background:#fff; border:2px solid var(--line); border-radius:14px; padding:10px 12px; margin-top:10px; }
+  .bsw.on { border-color:var(--ok); background:#f1faf3; }
+  .bsw .bt { flex:1; font-size:15px; font-weight:800; } .bsw .bt small { display:block; font-size:12px; font-weight:400; color:var(--mut); margin-top:2px; }
+  .bsw button { min-width:64px; padding:9px 12px; border-radius:20px; border:2px solid var(--line); background:#fff; font-size:15px; font-weight:900; color:#888; }
+  .bsw.on button { border-color:var(--ok); background:var(--ok); color:#fff; }
+  .bi { display:flex; align-items:center; gap:8px; background:#fff; border:1px solid var(--line); border-radius:12px; padding:9px 10px; margin-top:8px; }
+  .bi .bn { flex:1; min-width:0; text-align:left; background:none; border:0; padding:0; color:var(--ink); font-size:16px; font-weight:800; }
+  .bi .bn small { display:block; font-size:12px; font-weight:400; color:#5a4d42; margin-top:2px; line-height:1.45; }
+  .bi .bk { flex:none; min-width:58px; padding:7px 8px; border-radius:18px; border:2px solid var(--line); background:#fff; font-size:13px; font-weight:900; color:#888; }
+  .bi .bk.on { border-color:var(--ok); background:#e3f3e6; color:var(--ok); }
+  .bst { font-size:11px; font-weight:800; padding:2px 6px; border-radius:6px; margin-left:6px; vertical-align:middle; }
+  .bst.ok { background:#e3f3e6; color:var(--ok); } .bst.q { background:#fff1d6; color:#a35b00; } .bst.none { background:#eee; color:#888; }
+  .bblk { border:1px solid var(--line); border-radius:12px; padding:10px; margin-top:10px; background:#fdfaf7; }
+  .bblk .bh { display:flex; justify-content:space-between; align-items:center; font-weight:800; font-size:15px; margin-bottom:4px; }
+  .bu { display:grid; grid-template-columns:minmax(0,1fr) 40px 54px 40px 36px; gap:4px; align-items:center; margin-top:6px; }
+  .bu select { min-width:0; font-size:14px; padding:8px 4px; border:2px solid var(--line); border-radius:9px; background:#fff; }
+  .bu input { width:100%; font-size:16px; font-weight:800; text-align:center; padding:7px 2px; border:2px solid var(--line); border-radius:9px; }
+  .bu button { padding:7px 0; border-radius:9px; border:2px solid var(--line); background:#fff; font-size:17px; font-weight:900; color:var(--ink); }
+  .bu button.x { color:var(--bad); font-size:14px; }
+  .bnote { margin-top:8px; padding:8px 10px; border-radius:10px; background:#fff3cd; color:#5c4100; font-size:13px; line-height:1.5; }
   .lki .kd { font-size:13px; color:var(--blue); font-weight:700; white-space:nowrap; }
   .lki .kd input { width:40px; font-size:16px; font-weight:900; text-align:center; padding:3px; border:2px solid var(--line); border-radius:6px; }
   .lki .rm { border:0; background:none; color:var(--bad); font-size:18px; padding:2px 6px; }
@@ -92,11 +112,13 @@
 <div id="app"></div>
 <div class="mask" id="mEdit"><div class="sheet" id="edit"></div></div>
 <div class="mask" id="mLim"><div class="sheet" id="limEdit"></div></div>
+<div class="mask" id="mBom"><div class="sheet" id="bomEdit"></div></div>
 <div class="toast" id="toast"></div>
 <script>
 var BASE = "https://script.google.com/macros/s/AKfycbyqKHFdCgHrHL3bkHUS9JpVOq0qM2b4fpIz4S6YEVbTZ7F_nCnlGVVzMXzBAwFS0jQJ/exec";
 var PW = '', ITEMS = [], Q = '', F = 'all', E = null, DEL = false, SAVING = false;
-var TAB = location.hash === '#limit' ? 'limit' : 'menu', LIM = null, LE = null, LSAVING = false;   // 限量份數
+var TAB = location.hash === '#limit' ? 'limit' : location.hash === '#bom' ? 'bom' : 'menu', LIM = null, LE = null, LSAVING = false;   // 限量份數
+var BOM = null, BF = 'all', BQ = '', BE = null, BBUSY = false;   // 用料對照：資料、篩選、搜尋、編輯中
 var ST = { on:['上架','客人和櫃台都能點'], hidden:['隱藏','只有店員點得到'], off:['下架','誰都點不到'] };
 
 function $(id){ return document.getElementById(id); }
@@ -125,13 +147,14 @@ function showLogin(err){
 }
 function login(pw){
   var b=$('go'); if(b){ b.disabled=true; b.textContent='登入中…'; }
-  call('menuAdminList', pw).then(function(m){ PW = pw; ls('admin_pw', pw); ITEMS = m.items || []; if(TAB==='limit') loadLim(); else draw(); })
+  call('menuAdminList', pw).then(function(m){ PW = pw; ls('admin_pw', pw); ITEMS = m.items || []; if(TAB==='limit') loadLim(); else if(TAB==='bom') loadBom(); else draw(); })
     .catch(function(e){ showLogin(e.message); });
 }
 
 /* ---------- 清單 ---------- */
 function draw(){
   if(TAB === 'limit'){ drawLim(); return; }
+  if(TAB === 'bom'){ drawBom(); return; }
   var n = { all: ITEMS.length, on:0, hidden:0, off:0 }; ITEMS.forEach(function(it){ n[it.state]++; });
   var h = '<div class="top"><h1>🍳 菜單管理<a class="back" href="../">← 後台</a></h1>'+tabsHtml()+'<input style="margin-top:8px" id="q" placeholder="🔍 搜尋品名或類別" value="'+esc(Q)+'">'
     + '<div class="flt">'+[['all','全部'],['on','上架'],['hidden','隱藏'],['off','下架']].map(function(f){ return '<button data-f="'+f[0]+'" class="'+(F===f[0]?'on':'')+'">'+f[1]+' '+n[f[0]]+'</button>'; }).join('')+'</div></div><div class="wrap">';
@@ -153,6 +176,10 @@ function redrawList(){ var pos = $('q').selectionStart; draw(); var qi=$('q'); q
 document.addEventListener('click', function(e){
   var b = e.target.closest('#app button'); if(!b) return;
   if(b.dataset.tab){ switchTab(b.dataset.tab); return; }
+  if(b.id==='bBomSw'){ bomSwitch(); return; }
+  if(b.dataset.bf){ BF = b.dataset.bf; draw(); return; }
+  if(b.dataset.bi !== undefined){ openBom(b.dataset.bi, b.dataset.ba==='1'); return; }
+  if(b.dataset.bt !== undefined){ bomToggle(b.dataset.bt, b.dataset.ba==='1', b); return; }
   if(b.dataset.lg !== undefined){ openLim(+b.dataset.lg); return; }
   if(b.id==='bLimAdd'){ openLim(-1); return; }
   if(b.id==='bLimSave'){ saveLim(); return; }
@@ -250,8 +277,135 @@ function doDelete(b){
 }
 
 /* ---------- 限量份數（賣完自動完售） ---------- */
-function tabsHtml(){ return '<div class="tabs"><button data-tab="menu" class="'+(TAB==='menu'?'on':'')+'">🍳 菜單</button><button data-tab="limit" class="'+(TAB==='limit'?'on':'')+'">🔢 限量</button></div>'; }
-function switchTab(t){ TAB = t; try{ history.replaceState(null, '', t==='limit' ? '#limit' : location.pathname); }catch(e){} if(t==='limit' && !LIM) loadLim(); else draw(); }
+function tabsHtml(){ return '<div class="tabs"><button data-tab="menu" class="'+(TAB==='menu'?'on':'')+'">🍳 菜單</button><button data-tab="limit" class="'+(TAB==='limit'?'on':'')+'">🔢 限量</button><button data-tab="bom" class="'+(TAB==='bom'?'on':'')+'">🥄 用料</button></div>'; }
+function switchTab(t){ TAB = t; try{ history.replaceState(null, '', t==='limit' ? '#limit' : t==='bom' ? '#bom' : location.pathname); }catch(e){} if(t==='limit' && !LIM) loadLim(); else if(t==='bom' && !BOM) loadBom(); else draw(); }
+
+/* ---------- 🥄 用料：每個菜單品項點一份用掉哪些分裝料（以菜單為準），每樣可以單獨開關要不要扣 ---------- */
+function loadBom(){
+  $('app').innerHTML = '<div style="text-align:center;padding:60px;color:#8a7b6e">讀取用料…</div>';
+  call('bomList', PW).then(function(r){ BOM = r; draw(); }).catch(function(e){ toast(e.message); TAB = 'menu'; draw(); });
+}
+function bomRowsOf(name, addon){ return (BOM.rows||[]).filter(function(r){ return r.item===name && (r.cat==='附加選項（點餐時加的料）')===!!addon; }); }
+function bomState(rs){
+  var used = rs.filter(function(r){ return r.uses.length; });
+  if(!used.length) return 'none';
+  return rs.some(function(r){ return r.status==='❓' || r.ask; }) ? 'q' : 'ok';
+}
+function bomOnOf(rs){ return rs.some(function(r){ return r.on && r.uses.length; }); }
+function usesText(u){ return u.map(function(x){ return x.name.replace(/^分裝/,'')+'×'+x.qty; }).join('、'); }
+function bomSummary(rs){
+  var used = rs.filter(function(r){ return r.uses.length; });
+  if(!used.length) return '還沒設定用料';
+  if(used.length===1 && !used[0].spec) return usesText(used[0].uses);
+  return used.map(function(r){ return (r.spec||'其他規格')+'：'+usesText(r.uses); }).join('／');
+}
+function bomEntries(){
+  var out = []; (BOM.menu||[]).forEach(function(m){ out.push({ name:m.name, cat:m.cat, addon:false, m:m }); });
+  (BOM.addons||[]).forEach(function(a){ out.push({ name:a, cat:'附加選項（點餐時加的料）', addon:true, m:null }); });
+  return out;
+}
+function drawBom(){
+  var en = bomEntries(), n = { all:en.length, on:0, q:0, none:0 };
+  en.forEach(function(e){ var rs = bomRowsOf(e.name, e.addon), s = bomState(rs); e.rs = rs; e.st = s; e.on = bomOnOf(rs); if(e.on) n.on++; if(s!=='ok') n[s]++; });
+  var h = '<div class="top"><h1>🥄 用料對照<a class="back" href="../">← 後台</a></h1>'+tabsHtml()+'<input style="margin-top:8px" id="bq" placeholder="🔍 搜尋品名或類別" value="'+esc(BQ)+'">'
+    + '<div class="flt">'+[['all','全部'],['on','要扣'],['q','待確認'],['none','沒設定']].map(function(f){ return '<button data-bf="'+f[0]+'" class="'+(BF===f[0]?'on':'')+'">'+f[1]+' '+n[f[0]]+'</button>'; }).join('')+'</div></div><div class="wrap">';
+  h += '<div class="bsw'+(BOM.on?' on':'')+'"><div class="bt">點餐自動扣庫存（總開關）<small>'+(BOM.on?'開：每出一張單，照下面「扣」的品項自動扣分裝庫存':'關：點餐不扣任何庫存，下面只是對照表')+'</small></div><button id="bBomSw"'+(BBUSY?' disabled':'')+'>'+(BOM.on?'開':'關')+'</button></div>';
+  h += '<div class="note" style="margin-top:8px">品項跟著菜單走。點品項可以改用料，右邊按鈕可以單獨決定這樣要不要扣（預設不扣）。兩個都開才會扣：總開關開＋那個品項是「扣」。取消訂單會加回去。</div>';
+  var q = BQ.trim(), last = null, shown = 0;
+  en.forEach(function(e){
+    if(BF==='on' ? !e.on : BF!=='all' && e.st!==BF) return;
+    if(q && e.name.indexOf(q)<0 && e.cat.indexOf(q)<0) return;
+    if(e.cat !== last){ h += '<div class="cat">'+esc(e.cat)+'</div>'; last = e.cat; }
+    shown++;
+    var tag = { ok:'<span class="bst ok">已確認</span>', q:'<span class="bst q">待確認</span>', none:'<span class="bst none">沒設定</span>' }[e.st];
+    h += '<div class="bi"><button class="bn" data-bi="'+esc(e.name)+'" data-ba="'+(e.addon?1:0)+'">'+esc(e.name)+tag+'<small>'+esc(bomSummary(e.rs))+'</small></button>'
+      + (e.st==='none' ? '' : '<button class="bk'+(e.on?' on':'')+'" data-bt="'+esc(e.name)+'" data-ba="'+(e.addon?1:0)+'">'+(e.on?'✔ 扣':'不扣')+'</button>')+'</div>';
+  });
+  if(!shown) h += '<div class="empty">沒有符合的品項</div>';
+  $('app').innerHTML = h + '<div style="height:30px"></div></div>';
+  var qi = $('bq'), comp = false;
+  qi.addEventListener('compositionstart', function(){ comp = true; });
+  qi.addEventListener('compositionend', function(){ comp = false; BQ = qi.value; bomRedraw(); });
+  qi.addEventListener('input', function(e){ if(!comp && !e.isComposing){ BQ = qi.value; bomRedraw(); } });
+}
+function bomRedraw(){ var pos = $('bq').selectionStart; draw(); var qi=$('bq'); qi.focus(); try{ qi.setSelectionRange(pos,pos); }catch(e){} }
+function bomSwitch(){
+  var on = !BOM.on;
+  if(on && !confirm('打開後，每一張新訂單（客人、櫃台）都會照「扣」的品項自動扣分裝庫存。確定打開？')) return;
+  BBUSY = true; draw();
+  call('bomSetOn', PW, on).then(function(r){ BBUSY = false; BOM.on = r.on; draw(); toast(r.on ? '總開關已打開' : '總開關已關閉，點餐不會扣庫存'); })
+    .catch(function(e){ BBUSY = false; draw(); toast(e.message); });
+}
+function bomSend(name, addon, rows, msg){
+  BBUSY = true;
+  return call('bomSave', PW, { item:name, addon:addon, rows:rows }).then(function(r){ BBUSY = false; BOM = r; draw(); if(msg) toast(msg); return r; })
+    .catch(function(e){ BBUSY = false; toast(e.message); draw(); throw e; });
+}
+function bomToggle(name, addon, b){
+  if(BBUSY) return;
+  var rs = bomRowsOf(name, addon), on = !bomOnOf(rs);
+  b.disabled = true;
+  bomSend(name, addon, rs.map(function(r){ return { spec:r.spec, uses:r.uses, on:on }; }), name+(on?'：要扣':'：不扣')).catch(function(){});
+}
+function openBom(name, addon){
+  var rs = bomRowsOf(name, addon), m = addon ? null : (BOM.menu||[]).find(function(x){ return x.name===name; });
+  var blocks = rs.map(function(r){ return { spec:r.spec, uses:r.uses.map(function(u){ return { name:u.name, qty:String(u.qty) }; }) }; });
+  if(!blocks.some(function(b){ return !b.spec; })) blocks.unshift({ spec:'', uses:[] });
+  blocks.sort(function(a,b){ return (a.spec?1:0)-(b.spec?1:0); });
+  BE = { name:name, addon:addon, m:m, on: rs.length ? bomOnOf(rs) : false, blocks:blocks,
+         notes: rs.map(function(r){ return [r.miss, r.ask].filter(Boolean).join('　'); }).filter(Boolean) };
+  drawBomEdit(); $('mBom').classList.add('show');
+}
+function stockOpts(sel){
+  var sp = (BOM.stock||[]).filter(function(s){ return s.b; }), rw = (BOM.stock||[]).filter(function(s){ return !s.b; });
+  var o = function(s){ return '<option value="'+esc(s.name)+'"'+(s.name===sel?' selected':'')+'>'+esc(s.name)+'（'+fmtQ(s.qty)+esc(s.unit)+'）</option>'; };
+  var known = (BOM.stock||[]).some(function(s){ return s.name===sel; });
+  return (sel && !known ? '<option value="'+esc(sel)+'" selected>⚠️ '+esc(sel)+'（庫存找不到）</option>' : '')
+    + '<optgroup label="分裝">'+sp.map(o).join('')+'</optgroup><optgroup label="原料">'+rw.map(o).join('')+'</optgroup>';
+}
+function fmtQ(n){ n = Math.round(Number(n)*100)/100; return isFinite(n) ? String(n) : '0'; }
+function drawBomEdit(){
+  var e = BE, specs = e.m ? e.m.specs.concat(e.m.opts) : [], used = {};
+  e.blocks.forEach(function(b){ used[b.spec] = 1; });
+  var h = '<h3>'+esc(e.name)+'</h3><div class="note" style="margin:0">'+(e.addon?'點餐時加這個料，每加 1 次會用掉：':'點 1 份會用掉：')+'</div>';
+  h += '<div class="bsw'+(e.on?' on':'')+'" style="margin-top:8px"><div class="bt">這樣要扣庫存<small>'+(e.on?'要扣（總開關也要開才會真的扣）':'不扣：點餐不會扣這樣的料')+'</small></div><button data-k="bon">'+(e.on?'扣':'不扣')+'</button></div>';
+  if(e.notes.length) h += '<div class="bnote">'+e.notes.map(esc).join('<br>')+'</div>';
+  e.blocks.forEach(function(b, i){
+    h += '<div class="bblk"><div class="bh"><span>'+(b.spec ? '規格「'+esc(b.spec)+'」' : (e.blocks.length>1 ? '其他規格（沒另外設的用這組）' : '用料'))+'</span>'+(b.spec?'<button class="sm" data-k="bdelblk" data-i="'+i+'">移除這組</button>':'')+'</div>';
+    if(!b.uses.length) h += '<div class="note" style="margin:4px 0 0">還沒有用料'+(b.spec?'（這個規格不扣）':'')+'</div>';
+    b.uses.forEach(function(u, j){
+      h += '<div class="bu"><select data-i="'+i+'" data-j="'+j+'">'+stockOpts(u.name)+'</select><button data-k="bm" data-i="'+i+'" data-j="'+j+'" aria-label="減少">−</button>'
+        + '<input type="number" inputmode="decimal" step="0.5" min="0" data-i="'+i+'" data-j="'+j+'" value="'+esc(u.qty)+'"><button data-k="bp" data-i="'+i+'" data-j="'+j+'" aria-label="增加">＋</button><button class="x" data-k="bx" data-i="'+i+'" data-j="'+j+'" aria-label="刪除">✕</button></div>';
+    });
+    h += '<button class="ladd" data-k="badd" data-i="'+i+'">＋ 加一樣用料</button></div>';
+  });
+  var left = specs.filter(function(s){ return !used[s]; });
+  if(left.length) h += '<select class="fld" id="bSpecAdd" style="margin-top:10px"><option value="">＋ 某個規格／口味要另外設（例如大杯多扣）…</option>'+left.map(function(s){ return '<option>'+esc(s)+'</option>'; }).join('')+'</select>';
+  h += '<div class="btns"><button class="bgray" data-k="bclose">取消</button><button class="bsave" data-k="bsave"'+(BBUSY?' disabled':'')+'>'+(BBUSY?'存檔中…':'💾 存檔（標成已確認）')+'</button></div>';
+  $('bomEdit').innerHTML = h;
+  [].forEach.call($('bomEdit').querySelectorAll('select[data-j]'), function(s){ s.onchange = function(){ e.blocks[+s.dataset.i].uses[+s.dataset.j].name = s.value; }; });
+  [].forEach.call($('bomEdit').querySelectorAll('input[data-j]'), function(inp){ inp.oninput = function(){ e.blocks[+inp.dataset.i].uses[+inp.dataset.j].qty = inp.value; }; });
+  var sa = $('bSpecAdd'); if(sa) sa.onchange = function(){ if(this.value){ var base = e.blocks.find(function(b){ return !b.spec; }); e.blocks.push({ spec:this.value, uses: base ? base.uses.map(function(u){ return { name:u.name, qty:u.qty }; }) : [] }); drawBomEdit(); } };
+}
+$('bomEdit').addEventListener('click', function(ev){
+  var b = ev.target.closest('button'); if(!b || !BE) return; var k = b.dataset.k, i = +b.dataset.i, j = +b.dataset.j;
+  if(k==='bclose'){ $('mBom').classList.remove('show'); return; }
+  if(k==='bon'){ BE.on = !BE.on; drawBomEdit(); return; }
+  if(k==='badd'){ var first = (BOM.stock||[]).find(function(s){ return s.b; }) || (BOM.stock||[])[0]; if(!first){ toast('庫存還沒有品項'); return; } BE.blocks[i].uses.push({ name:first.name, qty:'1' }); drawBomEdit(); return; }
+  if(k==='bx'){ BE.blocks[i].uses.splice(j, 1); drawBomEdit(); return; }
+  if(k==='bm' || k==='bp'){ var u = BE.blocks[i].uses[j], v = Number(u.qty)||0; v = Math.round((k==='bp' ? v+0.5 : Math.max(0.5, v-0.5))*10)/10; u.qty = String(v); drawBomEdit(); return; }
+  if(k==='bdelblk'){ BE.blocks.splice(i, 1); drawBomEdit(); return; }
+  if(k==='bsave'){
+    var bad = '';
+    var rows = BE.blocks.map(function(bl){ return { spec:bl.spec, on:BE.on, uses: bl.uses.map(function(u){ var q = Math.round(Number(u.qty)*10)/10; if(!(q>0 && q<=99)) bad = bad || '「'+u.name+'」數量要大於 0'; return { name:u.name, qty:q }; }) }; })
+      .filter(function(r){ return r.uses.length || r.spec; });
+    if(bad){ toast(bad); return; }
+    if(BE.on && !rows.some(function(r){ return r.uses.length; })){ toast('還沒有用料，不能設成「扣」'); return; }
+    var nm = BE.name, ad = BE.addon; drawBomEdit();
+    bomSend(nm, ad, rows, '已存檔：'+nm).then(function(){ $('mBom').classList.remove('show'); }).catch(function(){ drawBomEdit(); });
+  }
+});
+$('mBom').addEventListener('click', function(ev){ if(ev.target===this) this.classList.remove('show'); });
 function loadLim(){
   $('app').innerHTML = '<div style="text-align:center;padding:60px;color:#8a7b6e">讀取限量份數…</div>';
   call('limitList', PW).then(setLim).catch(function(e){ toast(e.message); TAB = 'menu'; draw(); });
