@@ -75,6 +75,23 @@ bInstall.onclick = function(){
 };
 window.addEventListener('appinstalled', function(){ hideTip(false); });
 
+/* ---------- 我的訂單／姓名電話／語言：幫點餐畫面存在這一層（第一方網址，手機不會清掉） ---------- */
+var KEEP = { my_orders:1, order_info:1, lang:1 };
+window.addEventListener('message', function(e){
+  var d = e.data; if(!d || !d.zaj) return;
+  var host = ''; try { host = new URL(e.origin).hostname; } catch(x){ return; }
+  if(!/(^|\.)googleusercontent\.com$/.test(host)) return;
+  try {
+    if(d.zaj === 'get'){
+      var vals = {}; Object.keys(KEEP).forEach(function(k){ var v = localStorage.getItem('zaj_'+k); if(v != null) vals[k] = v; });
+      e.source.postMessage({ zaj:'data', vals:vals }, e.origin);
+    } else if(d.zaj === 'set' && KEEP[d.k]){
+      if(d.v == null) localStorage.removeItem('zaj_'+d.k);
+      else if(String(d.v).length < 30000) localStorage.setItem('zaj_'+d.k, String(d.v));
+    }
+  } catch(x){}
+});
+
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function(){});
 </script>
 </body>
