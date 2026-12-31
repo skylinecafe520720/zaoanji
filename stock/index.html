@@ -329,17 +329,17 @@ function drawLog(){
   var rg = logRange();
   var h = '<div class="chips">'+[['today','今天'],['week','本週'],['month','本月'],['last','上個月'],['custom','自訂']].map(function(c){ return '<button data-lr="'+c[0]+'" class="'+(LQ.r===c[0]?'on':'')+'">'+c[1]+'</button>'; }).join('')+'</div>';
   if(LQ.r==='custom') h += '<div class="two" style="margin-top:8px"><input class="fld" type="date" id="lFrom" value="'+rg[0]+'"><input class="fld" type="date" id="lTo" value="'+rg[1]+'"></div>';
-  h += '<div class="chips" style="margin-top:8px">'+[['','全部'],['in','⬇ 入庫'],['out','⬆ 出庫'],['split','✂️ 分裝'],['take','📋 盤點']].map(function(c){ return '<button data-lt="'+c[0]+'" class="'+(LQ.type===c[0]?'on':'')+'">'+c[1]+'</button>'; }).join('')+'</div>';
+  h += '<div class="chips" style="margin-top:8px">'+[['','全部'],['in','⬇ 入庫'],['out','⬆ 出庫'],['split','✂️ 分裝'],['take','📋 盤點'],['bom','🍳 點餐扣料']].map(function(c){ return '<button data-lt="'+c[0]+'" class="'+(LQ.type===c[0]?'on':'')+'">'+c[1]+'</button>'; }).join('')+'</div>';
   var lbl = rg[0]===rg[1] ? rg[0] : rg[0]+' ～ '+rg[1];
   h += '<div class="card"><div class="sum"><span>'+esc(lbl)+' 進貨金額</span><b>'+money(LOG.total)+'</b></div>';
   LOG.byVendor.forEach(function(v){ h += '<div class="sum"><span>'+esc(v.vendor)+'</span><span>'+money(v.amount)+'</span></div>'; });
   if(!LOG.byVendor.length) h += '<div class="note" style="margin:6px 0 0">這段時間沒有記到單價的入庫</div>';
   if(LOG.gain || LOG.loss) h += '<div class="sum"><span>📋 盤盈</span><span style="color:var(--ok)">+'+money(LOG.gain)+'</span></div><div class="sum"><span>📋 盤虧</span><span style="color:var(--bad)">−'+money(LOG.loss)+'</span></div>';
   h += '</div><div class="card">';
-  if(!LOG.list.length) h += '<div class="empty">這段時間沒有'+({in:'入庫',out:'出庫',split:'分裝',take:'盤點'}[LQ.type]||'進出')+'記錄</div>';
+  if(!LOG.list.length) h += '<div class="empty">這段時間沒有'+({in:'入庫',out:'出庫',split:'分裝',take:'盤點',bom:'點餐扣料'}[LQ.type]||'進出')+'記錄</div>';
   else h += '<div class="note" style="margin:0 0 4px">共 '+LOG.count+' 筆'+(LOG.count>LOG.list.length?'（只顯示最新 '+LOG.list.length+' 筆）':'')+'。刪除會把庫存數量一起倒回去；分裝轉換有「轉出」「轉入」兩筆，要撤銷請兩筆都刪。</div>';
   LOG.list.forEach(function(x){
-    var tl = { '入庫':['in','⬇ 入庫'], '出庫':['out','⬆ 出庫'], '分裝轉出':['out','✂️ 分裝轉出'], '分裝轉入':['in','✂️ 分裝轉入'], '盤盈':['in','📋 盤盈'], '盤虧':['out','📋 盤虧'] }[x.type] || ['out', x.type], sure = LDEL===x.row;
+    var tl = { '入庫':['in','⬇ 入庫'], '出庫':['out','⬆ 出庫'], '分裝轉出':['out','✂️ 分裝轉出'], '分裝轉入':['in','✂️ 分裝轉入'], '盤盈':['in','📋 盤盈'], '盤虧':['out','📋 盤虧'], '點餐扣料':['out','🍳 點餐扣料'], '取消加回':['in','↩ 取消加回'] }[x.type] || ['out', x.type], sure = LDEL===x.row;
     h += '<div class="lg"><div class="lgh"><div class="t">'+esc(x.time)+'</div><button class="ldel'+(sure?' sure':'')+'" data-ldel="'+x.row+'"'+(BUSY?' disabled':'')+'>'+(sure?'確定刪除？':'刪除')+'</button></div><div class="x"><span class="'+tl[0]+'">'+tl[1]+'</span> '+esc(x.name)+' '+(x.qty>0?'+':'')+fmt(x.qty)+esc(x.unit)+'</div>'
       + '<div>結存 '+fmt(x.after)+esc(x.unit)+(x.amount?'　'+(x.amount<0?'−'+money(-x.amount):money(x.amount))+'（單價 '+fmt(x.price)+'）':'')+(x.vendor?'　'+esc(x.vendor):'')+(x.note?'　'+esc(x.note):'')+'</div>';
     if(sure){ var it = ITEMS.find(function(i){ return i.code===x.code; }); if(it){ var af = it.qty - x.qty; h += '<div class="warn">刪掉後「'+esc(it.name)+'」庫存會從 '+fmt(it.qty)+' 變成 <b>'+fmt(af)+'</b> '+esc(it.unit)+(af<0?'（會變負數）':'')+'。刪掉就救不回來。</div>'; } }
