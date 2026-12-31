@@ -132,6 +132,17 @@
   .pv .nm small { display:block; font-weight:400; color:var(--mut); font-size:12px; }
   .tg { font-size:12px; font-weight:800; padding:3px 7px; border-radius:7px; white-space:nowrap; }
   .tg.new { background:#e1eff4; color:var(--stk); } .tg.add { background:#e3f3e6; color:var(--ok); } .tg.bad { background:#fde8e8; color:var(--bad); }
+  .fv { flex-wrap:wrap; } .fv button { flex:1 1 30%; }
+  .itw { border-bottom:1px dashed var(--line); padding-bottom:9px; } .itw:last-child { border-bottom:0; } .itw .it { border-bottom:0; padding-bottom:5px; }
+  .bbar { display:flex; justify-content:space-between; align-items:center; width:100%; border:0; border-radius:9px; background:#e8f4f7; color:var(--stk); padding:7px 10px; font-size:14px; font-weight:700; text-align:left; }
+  .bbar b { font-size:15px; } .bbar.zero b { color:var(--bad); }
+  .tk { display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px dashed var(--line); }
+  .tk:last-child { border-bottom:0; }
+  .tk .nm { flex:1; min-width:0; font-size:16px; font-weight:800; }
+  .tk .nm small { display:block; font-size:12px; font-weight:400; color:var(--mut); margin-top:2px; }
+  .tk input { width:92px; font-size:18px; font-weight:800; text-align:center; padding:8px 4px; border:2px solid var(--line); border-radius:10px; }
+  .tk.chg input { border-color:var(--stk); }
+  .splitbox { background:#f2f8fa; border-color:#bcdbe5; }
   .toast { position:fixed; left:50%; transform:translateX(-50%); bottom:30px; background:var(--ink); color:#fff; padding:10px 16px; border-radius:10px; font-size:15px; display:none; z-index:30; max-width:90%; text-align:center; }
 </style>
 </head>
@@ -150,7 +161,11 @@ var XLSX_LIB = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
 var IS_ANDROID = /Android/i.test(navigator.userAgent);
 var UNITS = ['個','顆','包','盒','箱','條','片','瓶','罐','袋','公斤','公克','公升'];
 var PW = '', ITEMS = [], VENDORS = [], TAB = 'scan', MODE = 'in', Q = '', LOWONLY = false, LOG = null, LAST = '', S = null, BUSY = false;
-var IDLE = 30, FV = 'all';   // 久未使用天數；列表篩選：all 全部（不含停用）｜idle 久未使用｜off 已停用
+var IDLE = 30, FV = 'all';   // 久未使用天數；列表篩選：all 全部（不含停用）｜raw 原料｜split 分裝｜idle 久未使用｜off 已停用
+var TAKE = false, TK = {}, TKF = 'all', TKR = '月底盤點';   // 盤點模式；TK＝{列號: 實點數量}（草稿存在手機）；TKF 篩選；TKR 原因
+function isB(it){ return /B$/.test((it && it.code) || ''); }                                  // 編號後面有 B＝分裝品項
+function bOf(it){ return it && it.code && !isB(it) ? ITEMS.find(function(x){ return x.code === it.code + 'B'; }) || null : null; }
+function rawOf(b){ return isB(b) ? ITEMS.find(function(x){ return x.code === b.code.slice(0, -1); }) || null : null; }
 var CONT = true;
 
 function $(id){ return document.getElementById(id); }
@@ -198,6 +213,7 @@ function draw(){
   if(TAB==='scan') h += drawScan(); else if(TAB==='list') h += drawList(); else h += drawLog();
   $('app').innerHTML = h + '</div>';
   var q = $('q'); if(q){ var comp=false; q.addEventListener('compositionstart',function(){comp=true;}); q.addEventListener('compositionend',function(){comp=false;Q=q.value;redraw('q');}); q.addEventListener('input',function(e){ if(!comp&&!e.isComposing){Q=q.value;redraw('q');} }); }
+  var tr = $('tkR'); if(tr) tr.onchange = function(){ TKR = tr.value; };
   var mc = $('man'); if(mc) mc.onkeydown = function(e){ if(e.key==='Enter' && !e.isComposing && e.keyCode!==229) manual(); };
   var lf = $('lFrom'), lt = $('lTo'); if(lf){ var ch = function(){ LQ.from = lf.value; LQ.to = lt.value; LOG = null; draw(); }; lf.onchange = ch; lt.onchange = ch; }
 }
@@ -214,29 +230,90 @@ function drawScan(){
   return h;
 }
 function drawList(){
+  if(TAKE) return drawTake();
   var q = Q.trim();
   var list = ITEMS.filter(function(it){
     if(q){ if(!(it.name.indexOf(q)>=0 || it.code.indexOf(q)>=0 || it.vendor.indexOf(q)>=0)) return false; }   // 搜尋時停用的也找得到
     else if(FV==='off' ? !it.off : it.off) return false;
     if(FV==='idle' && !isIdle(it) && !isStale(it)) return false;
+    if(FV==='raw' && isB(it)) return false;
+    if(FV==='split' && !isB(it)) return false;
+    if(FV==='all' && !q && isB(it) && rawOf(it)) return false;     // 「全部」：分裝顯示在原料下面那一條
     return !LOWONLY || isLow(it);
   });
   var rank = function(it){ return isLow(it) ? 0 : isIdle(it) ? 1 : isStale(it) ? 3 : it.off ? 4 : 2; };
   list.sort(function(a,b){ var d = rank(a)-rank(b); if(d) return d; if(rank(a)===1||rank(a)===3){ var x = idleAge(a), y = idleAge(b); return (y===null?1e9:y)-(x===null?1e9:x); } return 0; });
   var nIdle = ITEMS.filter(isIdle).length, nStale = ITEMS.filter(isStale).length, nOff = ITEMS.filter(function(x){ return x.off; }).length;
   var h = '<div class="flt"><input type="search" id="q" placeholder="🔍 品名、編號、廠商" value="'+esc(Q)+'"><label class="chk" style="margin:0"><input type="checkbox" id="lowonly" '+(LOWONLY?'checked':'')+'>只看低庫存</label></div>';
-  h += '<div class="fv">'+[['all','全部'],['idle','💤 久未使用 '+(nIdle+nStale)],['off','已停用 '+nOff]].map(function(t){ return '<button data-fv="'+t[0]+'" class="'+(FV===t[0]?'on':'')+'">'+t[1]+'</button>'; }).join('')+'</div>';
+  var nRaw = ITEMS.filter(function(x){ return !x.off && !isB(x); }).length, nSp = ITEMS.filter(function(x){ return !x.off && isB(x); }).length;
+  h += '<div class="fv">'+[['all','全部'],['raw','🥩 原料 '+nRaw],['split','✂️ 分裝 '+nSp],['idle','💤 久未使用 '+(nIdle+nStale)],['off','已停用 '+nOff]].map(function(t){ return '<button data-fv="'+t[0]+'" class="'+(FV===t[0]?'on':'')+'">'+t[1]+'</button>'; }).join('')+'</div>';
   if(FV==='idle') h += '<div class="card idlebox"><div>超過 <input id="idleN" type="number" inputmode="numeric" min="1" max="365" value="'+IDLE+'"> 天沒出庫，算「久未使用」 <button class="sm" data-a="idleset">改天數</button></div>'
     + '<div class="note" style="margin-top:6px">還有庫存的排在最上面，先想辦法用掉（推薦、加料、員工餐），用掉之前先不要再叫貨；過期報廢請用「出庫」，備註寫報廢。沒庫存又很久沒用的，可以點進去按「停用」。</div></div>';
   h += '<div class="two"><button class="addbtn" data-a="new">＋ 新增品項</button><button class="addbtn" data-a="labels">🖨 印 QR 標籤</button></div>'
-     + '<button class="addbtn" data-a="import">📥 批量匯入（Excel／貼上）</button><div class="card">';
+     + '<div class="two"><button class="addbtn" data-a="import">📥 批量匯入</button><button class="addbtn" data-a="take">📋 盤點</button></div><div class="card">';
   if(!list.length) h += '<div class="empty">'+(ITEMS.length?'沒有符合的品項':'還沒有品項，到「掃描」入庫第一樣東西，或按上面新增')+'</div>';
   list.forEach(function(it){
+    var bb = FV==='all' ? bOf(it) : null;
+    if(bb) h += '<div class="itw">';
     h += '<button class="it'+(isLow(it)?' low':'')+(it.off?' offit':'')+'" data-row="'+it.row+'"><span class="nm">'+esc(it.name)+(isLow(it)?'<span class="lowtag">要補貨</span>':'')+(isIdle(it)||isStale(it)?'<span class="idletag">💤 '+idleText(it)+'</span>':'')+(it.off?'<span class="offtag">已停用</span>':'')
-      + '<small>'+(it.code?'編號 '+esc(it.code):'沒有編號')+(it.safety?'　安全庫存 '+fmt(it.safety):'')+(it.vendor?'　'+esc(it.vendor):'')+'</small></span><span class="q">'+fmt(it.qty)+' '+esc(it.unit)+'</span></button>';
+      + '<small>'+(it.code?'編號 '+esc(it.code):'沒有編號')+(it.ratio?'　1'+esc(it.unit)+'='+fmt(it.ratio)+'份':'')+(it.safety?'　安全庫存 '+fmt(it.safety):'')+(it.vendor?'　'+esc(it.vendor):'')+'</small></span><span class="q">'+fmt(it.qty)+' '+esc(it.unit)+'</span></button>';
+    if(bb) h += '<button class="bbar'+(bb.qty>0?'':' zero')+'" data-row="'+bb.row+'"><span>✂️ 分裝 '+esc(bb.code)+'</span><b>'+fmt(bb.qty)+' '+esc(bb.unit)+'</b></button></div>';
   });
   return h + '</div>';
 }
+/* ---------- 盤點：輸入實點數量，跟帳上不同的記盤盈／盤虧 ---------- */
+function tkDiff(it){ var v = TK[it.row]; if(v===undefined || v==='') return null; return n2(n2(v) - it.qty); }
+function tkTag(it){ var d = tkDiff(it); if(d===null) return '未點'; if(d>0) return '<b style="color:var(--ok)">盤盈 +'+fmt(d)+'</b>'; if(d<0) return '<b style="color:var(--bad)">盤虧 '+fmt(d)+'</b>'; return '相符'; }
+function tkSum(){
+  var g = 0, l = 0, ng = 0, nl = 0, ns = 0, np = 0;
+  ITEMS.forEach(function(it){ var d = tkDiff(it); if(d===null) return; if(d>0){ ng++; g += d*(it.price||0); } else if(d<0){ nl++; l += -d*(it.price||0); } else ns++; if(d && !it.price) np++; });
+  return '<div class="sum"><span style="color:var(--ok)">盤盈 '+ng+' 項</span><b style="color:var(--ok)">+'+money(g)+'</b></div><div class="sum"><span style="color:var(--bad)">盤虧 '+nl+' 項</span><b style="color:var(--bad)">−'+money(l)+'</b></div>'
+    + '<div class="sum"><span>淨額'+(ns?'（相符 '+ns+' 項）':'')+'</span><b>'+(g-l>=0?'+':'−')+money(Math.abs(g-l))+'</b></div>'+(np?'<div class="note" style="margin:6px 0 0">有 '+np+' 項沒有單價，金額算 0</div>':'');
+}
+function tkSave(){ ls('stk_take', JSON.stringify(TK)); }
+function drawTake(){
+  var q = Q.trim();
+  var list = ITEMS.filter(function(it){
+    if(it.off) return false;
+    if(q && !(it.name.indexOf(q)>=0 || it.code.indexOf(q)>=0)) return false;
+    if(TKF==='raw' && isB(it)) return false;
+    if(TKF==='split' && !isB(it)) return false;
+    return true;
+  });
+  var nIn = Object.keys(TK).filter(function(k){ return TK[k]!==''; }).length;
+  var h = '<div class="card"><b>📋 盤點中</b>　已填 '+nIn+' 項<button class="sm" data-a="takex" style="float:right">結束盤點</button><div class="note" style="margin:6px 0 0">輸入實際點到的數量，空著的不會改。填到一半離開也會保留，按「確認盤點」才會存。</div></div>';
+  h += '<div class="flt" style="margin-top:10px"><input type="search" id="q" placeholder="🔍 品名、編號" value="'+esc(Q)+'"><button class="sm" data-a="tkscan">📷 掃</button></div>';
+  h += '<div class="fv">'+[['all','全部'],['raw','🥩 原料'],['split','✂️ 分裝']].map(function(t){ return '<button data-tkf="'+t[0]+'" class="'+(TKF===t[0]?'on':'')+'">'+t[1]+'</button>'; }).join('')+'</div><div class="card">';
+  if(!list.length) h += '<div class="empty">沒有符合的品項</div>';
+  list.forEach(function(it){
+    var v = TK[it.row]; h += '<div class="tk'+(v!==undefined&&v!==''?' chg':'')+'" id="tk'+it.row+'"><div class="nm">'+esc(it.name)+'<small>'+esc(it.code)+'・帳上 '+fmt(it.qty)+' '+esc(it.unit)+'・<span id="tkt'+it.row+'">'+tkTag(it)+'</span></small></div>'
+      + '<input type="number" inputmode="decimal" step="any" min="0" data-tk="'+it.row+'" value="'+esc(v===undefined?'':v)+'" placeholder="實點"></div>';
+  });
+  h += '</div><div class="card" id="tkSum">'+tkSum()+'</div>';
+  h += '<div class="sec"><div class="t">原因</div><select class="fld" id="tkR">'+['月底盤點','過期報廢','損壞','入出庫漏記','其他'].map(function(r){ return '<option'+(TKR===r?' selected':'')+'>'+r+'</option>'; }).join('')+'</select></div>';
+  h += '<button class="big" data-a="tkgo"'+(BUSY?' disabled':'')+'>'+(BUSY?'儲存中…':'確認盤點（只存有差異的品項）')+'</button>';
+  return h;
+}
+document.addEventListener('input', function(e){
+  var el = e.target; if(!el.dataset || !el.dataset.tk) return;
+  var row = +el.dataset.tk, it = ITEMS.find(function(x){ return x.row===row; }); if(!it) return;
+  if(el.value==='') delete TK[row]; else TK[row] = el.value; tkSave();
+  var t = $('tkt'+row); if(t) t.innerHTML = tkTag(it);
+  var w = $('tk'+row); if(w) w.classList.toggle('chg', el.value!=='');
+  var s = $('tkSum'); if(s) s.innerHTML = tkSum();
+});
+function doTake(){
+  var lines = []; Object.keys(TK).forEach(function(k){ var it = ITEMS.find(function(x){ return x.row===+k; }); if(it && TK[k]!=='') lines.push({ row:it.row, name:it.name, actual:n2(TK[k]) }); });
+  if(!lines.length){ toast('還沒有填實點數量'); return; }
+  var diff = lines.filter(function(l){ var it = ITEMS.find(function(x){ return x.row===l.row; }); return it && n2(l.actual - it.qty) !== 0; }).length;
+  if(!confirm('共填 '+lines.length+' 項，其中 '+diff+' 項跟帳上不同，會改成實點數量並記盤盈／盤虧。確定嗎？')) return;
+  BUSY = true; draw();
+  call('stockTake', PW, { lines:lines, reason:TKR }).then(function(r){
+    BUSY = false; ITEMS = r.items; TK = {}; tkSave(); TAKE = false; LOG = null; draw();
+    toast('✅ 盤點完成：盤盈 '+r.nGain+' 項 +'+money(r.gain)+'、盤虧 '+r.nLoss+' 項 −'+money(r.loss)+(r.same?'、相符 '+r.same+' 項':''), 5000);
+  }).catch(function(e){ BUSY = false; draw(); toast(esc(e.message)); });
+}
+
 var LQ = { r:'month', from:'', to:'', type:'' }, LDEL = 0;
 function ymd(d){ return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
 function logRange(){
@@ -252,18 +329,19 @@ function drawLog(){
   var rg = logRange();
   var h = '<div class="chips">'+[['today','今天'],['week','本週'],['month','本月'],['last','上個月'],['custom','自訂']].map(function(c){ return '<button data-lr="'+c[0]+'" class="'+(LQ.r===c[0]?'on':'')+'">'+c[1]+'</button>'; }).join('')+'</div>';
   if(LQ.r==='custom') h += '<div class="two" style="margin-top:8px"><input class="fld" type="date" id="lFrom" value="'+rg[0]+'"><input class="fld" type="date" id="lTo" value="'+rg[1]+'"></div>';
-  h += '<div class="chips" style="margin-top:8px">'+[['','全部'],['in','⬇ 入庫'],['out','⬆ 出庫']].map(function(c){ return '<button data-lt="'+c[0]+'" class="'+(LQ.type===c[0]?'on':'')+'">'+c[1]+'</button>'; }).join('')+'</div>';
+  h += '<div class="chips" style="margin-top:8px">'+[['','全部'],['in','⬇ 入庫'],['out','⬆ 出庫'],['split','✂️ 分裝'],['take','📋 盤點']].map(function(c){ return '<button data-lt="'+c[0]+'" class="'+(LQ.type===c[0]?'on':'')+'">'+c[1]+'</button>'; }).join('')+'</div>';
   var lbl = rg[0]===rg[1] ? rg[0] : rg[0]+' ～ '+rg[1];
   h += '<div class="card"><div class="sum"><span>'+esc(lbl)+' 進貨金額</span><b>'+money(LOG.total)+'</b></div>';
   LOG.byVendor.forEach(function(v){ h += '<div class="sum"><span>'+esc(v.vendor)+'</span><span>'+money(v.amount)+'</span></div>'; });
   if(!LOG.byVendor.length) h += '<div class="note" style="margin:6px 0 0">這段時間沒有記到單價的入庫</div>';
+  if(LOG.gain || LOG.loss) h += '<div class="sum"><span>📋 盤盈</span><span style="color:var(--ok)">+'+money(LOG.gain)+'</span></div><div class="sum"><span>📋 盤虧</span><span style="color:var(--bad)">−'+money(LOG.loss)+'</span></div>';
   h += '</div><div class="card">';
-  if(!LOG.list.length) h += '<div class="empty">這段時間沒有'+(LQ.type==='in'?'入庫':LQ.type==='out'?'出庫':'進出')+'記錄</div>';
-  else h += '<div class="note" style="margin:0 0 4px">共 '+LOG.count+' 筆'+(LOG.count>LOG.list.length?'（只顯示最新 '+LOG.list.length+' 筆）':'')+'。刪除會把庫存數量一起倒回去。</div>';
+  if(!LOG.list.length) h += '<div class="empty">這段時間沒有'+({in:'入庫',out:'出庫',split:'分裝',take:'盤點'}[LQ.type]||'進出')+'記錄</div>';
+  else h += '<div class="note" style="margin:0 0 4px">共 '+LOG.count+' 筆'+(LOG.count>LOG.list.length?'（只顯示最新 '+LOG.list.length+' 筆）':'')+'。刪除會把庫存數量一起倒回去；分裝轉換有「轉出」「轉入」兩筆，要撤銷請兩筆都刪。</div>';
   LOG.list.forEach(function(x){
-    var inn = x.type==='入庫', sure = LDEL===x.row;
-    h += '<div class="lg"><div class="lgh"><div class="t">'+esc(x.time)+'</div><button class="ldel'+(sure?' sure':'')+'" data-ldel="'+x.row+'"'+(BUSY?' disabled':'')+'>'+(sure?'確定刪除？':'刪除')+'</button></div><div class="x"><span class="'+(inn?'in':'out')+'">'+(inn?'⬇ 入庫':'⬆ 出庫')+'</span> '+esc(x.name)+' '+(inn?'+':'')+fmt(x.qty)+esc(x.unit)+'</div>'
-      + '<div>結存 '+fmt(x.after)+esc(x.unit)+(x.amount?'　'+money(x.amount)+'（單價 '+fmt(x.price)+'）':'')+(x.vendor?'　'+esc(x.vendor):'')+(x.note?'　'+esc(x.note):'')+'</div>';
+    var tl = { '入庫':['in','⬇ 入庫'], '出庫':['out','⬆ 出庫'], '分裝轉出':['out','✂️ 分裝轉出'], '分裝轉入':['in','✂️ 分裝轉入'], '盤盈':['in','📋 盤盈'], '盤虧':['out','📋 盤虧'] }[x.type] || ['out', x.type], sure = LDEL===x.row;
+    h += '<div class="lg"><div class="lgh"><div class="t">'+esc(x.time)+'</div><button class="ldel'+(sure?' sure':'')+'" data-ldel="'+x.row+'"'+(BUSY?' disabled':'')+'>'+(sure?'確定刪除？':'刪除')+'</button></div><div class="x"><span class="'+tl[0]+'">'+tl[1]+'</span> '+esc(x.name)+' '+(x.qty>0?'+':'')+fmt(x.qty)+esc(x.unit)+'</div>'
+      + '<div>結存 '+fmt(x.after)+esc(x.unit)+(x.amount?'　'+(x.amount<0?'−'+money(-x.amount):money(x.amount))+'（單價 '+fmt(x.price)+'）':'')+(x.vendor?'　'+esc(x.vendor):'')+(x.note?'　'+esc(x.note):'')+'</div>';
     if(sure){ var it = ITEMS.find(function(i){ return i.code===x.code; }); if(it){ var af = it.qty - x.qty; h += '<div class="warn">刪掉後「'+esc(it.name)+'」庫存會從 '+fmt(it.qty)+' 變成 <b>'+fmt(af)+'</b> '+esc(it.unit)+(af<0?'（會變負數）':'')+'。刪掉就救不回來。</div>'; } }
     h += '</div>';
   });
@@ -288,6 +366,7 @@ document.addEventListener('click', function(e){
   if(b.id==='cont'){ CONT = b.checked; ls('stk_cont', CONT?'1':'0'); return; }
   if(b.id==='lowonly'){ LOWONLY = b.checked; draw(); return; }
   if(b.dataset.fv){ FV = b.dataset.fv; draw(); return; }
+  if(b.dataset.tkf){ TKF = b.dataset.tkf; draw(); return; }
   if(b.dataset.tab){ TAB = b.dataset.tab; if(TAB==='log'){ LOG = null; LDEL = 0; } draw(); return; }
   if(b.dataset.lr){ var rg0 = logRange(); LQ.r = b.dataset.lr; if(LQ.r==='custom' && !LQ.from){ LQ.from = rg0[0]; LQ.to = rg0[1]; } LOG = null; LDEL = 0; draw(); return; }
   if(b.dataset.lt!==undefined){ LQ.type = b.dataset.lt; LOG = null; LDEL = 0; draw(); return; }
@@ -298,6 +377,10 @@ document.addEventListener('click', function(e){
   else if(a==='man') manual();
   else if(a==='labels') openLabels([]);
   else if(a==='import') openImport();
+  else if(a==='take'){ TAKE = true; try { TK = JSON.parse(ls('stk_take')||'{}') || {}; } catch(err){ TK = {}; } Q = ''; draw(); window.scrollTo(0,0); }
+  else if(a==='takex'){ TAKE = false; Q = ''; draw(); }
+  else if(a==='tkgo') doTake();
+  else if(a==='tkscan') startScan(function(code){ var it = ITEMS.find(function(x){ return x.code === code.replace(/\s+/g,''); }); if(!it){ toast('找不到 '+esc(code)); return; } Q = ''; TKF = isB(it) ? 'split' : 'raw'; draw(); var el = document.querySelector('[data-tk="'+it.row+'"]'); if(el){ el.scrollIntoView({ block:'center' }); el.focus(); } });
   else if(a==='idleset'){ var n = parseInt(($('idleN')||{}).value, 10); if(!(n>=1 && n<=365)){ toast('天數要在 1～365 之間'); return; } b.disabled = true; call('stockSetIdleDays', PW, n).then(function(v){ IDLE = v; toast('已改成 '+v+' 天'); draw(); }).catch(function(e){ b.disabled = false; toast(esc(e.message)); }); }
   else if(a==='new') openItem({ row:0, code:'', name:'', unit:'個', safety:0, vendor:'', note:'' }, null);
   else if(b.dataset.row){ var it = ITEMS.find(function(x){ return x.row === +b.dataset.row; }); if(it) openPick(it); }
@@ -355,7 +438,8 @@ function onCode(code){
 function today(){ var d=new Date(); return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
 function openMove(it, viaScan){
   var vp0 = (it.vp||[])[0];
-  S = { k:'move', it:it, type:MODE, viaScan:!!viaScan, qty:'1', date: today(), price: vp0 ? String(vp0.p) : it.price ? String(it.price) : '', vendor: vp0 ? vp0.v : (it.vendor||''), note:'', force:false, priceEdited:false };
+  S = { k:'move', it:it, type:MODE, viaScan:!!viaScan, qty:'1', date: today(), price: vp0 ? String(vp0.p) : it.price ? String(it.price) : '', vendor: vp0 ? vp0.v : (it.vendor||''), note:'', force:false, priceEdited:false,
+        sp: ls('stk_sp_'+it.code)==='1', spPk:'1', spPkEd:false, spRt: it.ratio ? String(it.ratio) : '', spDd:true };   // sp＝入庫時同時分裝
   drawMove(); $('mS').classList.add('show');
 }
 function drawMove(){
@@ -369,14 +453,30 @@ function drawMove(){
     h += '<div class="sec two"><div><div class="t">單價（可修改）</div><input class="fld" id="mPrice" type="number" inputmode="decimal" step="any" min="0" value="'+esc(S.price)+'" placeholder="每'+esc(it.unit)+'多少錢"></div>'
       + '<div><div class="t">廠商（可修改）</div><input class="fld" id="mVendor" list="vlist" value="'+esc(S.vendor)+'" placeholder="例如：○○食品行"></div></div>';
     h += '<div class="amt" id="mAmt"></div>';
+    var bb = bOf(it);
+    if(bb){
+      h += '<div class="card splitbox"><label class="chk" style="margin:0"><input type="checkbox" id="mSp" '+(S.sp?'checked':'')+'><span><b>✂️ 同時分裝</b>（轉成 '+esc(bb.code)+'，目前 '+fmt(bb.qty)+' '+esc(bb.unit)+'）</span></label>';
+      if(S.sp) h += '<div class="sec two"><div><div class="t">要分裝幾'+esc(it.unit)+'</div><input class="fld" id="mSpPk" type="number" inputmode="decimal" step="any" min="0" value="'+esc(S.spPk)+'"></div>'
+        + '<div><div class="t">1 '+esc(it.unit)+' = 幾'+esc(bb.unit)+(it.ratio?'（上次 '+fmt(it.ratio)+'）':'')+'</div><input class="fld" id="mSpRt" type="number" inputmode="decimal" step="any" min="0" value="'+esc(S.spRt)+'" placeholder="例如 10"></div></div>'
+        + '<label class="chk"><input type="checkbox" id="mSpDd" '+(S.spDd?'checked':'')+'> 從原料扣掉（不勾＝原料照入，分裝另外加）</label><div class="amt" id="mSpRes"></div>';
+      h += '</div>';
+    }
   }
   h += '<div class="sec"><div class="t">備註（可不填）</div><input class="fld" id="mNote" value="'+esc(S.note)+'" placeholder="'+(inn?'例如：發票號碼':'例如：報廢、員工餐')+'"></div>';
   h += '<div class="amt" id="mAfter">存好後：'+fmt(after)+' '+esc(it.unit)+'</div>';
   if(S.confirmOver) h += '<div class="warn">庫存只剩 '+fmt(S.overQty)+' '+esc(it.unit)+'，出庫後會變成負數。確定的話再按一次「確認出庫」。</div>';
   h += '<div class="btns"><button class="bgray" data-k="close">取消</button><button class="'+(inn?'bin':'bout')+'" data-k="go"'+(BUSY?' disabled':'')+'>'+(BUSY?'儲存中…':(inn?'確認入庫':'確認出庫'))+'</button></div>';
   $('sh').innerHTML = h;
-  var upd = function(){ var it2=S.it, q2=n2(S.qty), af = inn ? it2.qty+q2 : it2.qty-q2; $('mAfter').textContent = '存好後：'+fmt(af)+' '+it2.unit; if($('mAmt')) $('mAmt').textContent = n2(S.price)&&q2 ? '金額 '+money(n2(S.price)*q2) : ''; };
-  $('mQty').oninput = function(){ S.qty = this.value; S.confirmOver = false; upd(); };
+  var upd = function(){
+    var it2=S.it, q2=n2(S.qty), af = inn ? it2.qty+q2 : it2.qty-q2, bb2 = inn && S.sp ? bOf(it2) : null, pk = n2(S.spPk), rt = n2(S.spRt);
+    if(bb2 && S.spDd) af = af - pk;
+    $('mAfter').textContent = '存好後：'+fmt(af)+' '+it2.unit+(bb2?'（原料）':'');
+    if($('mAmt')) $('mAmt').textContent = n2(S.price)&&q2 ? '金額 '+money(n2(S.price)*q2) : '';
+    if($('mSpRes')) $('mSpRes').innerHTML = '分裝 '+esc(bb2.code)+'：'+fmt(bb2.qty)+' → <b>'+fmt(bb2.qty+pk*rt)+'</b> '+esc(bb2.unit)+(n2(S.price)&&rt?'　每'+esc(bb2.unit)+' '+fmt(n2(S.price)/rt)+'元':'')+(S.spDd&&pk>it2.qty+q2?'<div class="warn">原料只有 '+fmt(it2.qty+q2)+' '+esc(it2.unit)+'，不夠拆</div>':'');
+  };
+  $('mQty').oninput = function(){ S.qty = this.value; S.confirmOver = false; if(!S.spPkEd){ S.spPk = this.value; var p=$('mSpPk'); if(p) p.value = this.value; } upd(); };
+  if($('mSp')) $('mSp').onchange = function(){ S.sp = this.checked; ls('stk_sp_'+S.it.code, S.sp?'1':'0'); if(S.sp && !S.spPkEd) S.spPk = S.qty; drawMove(); };
+  if($('mSpPk')){ $('mSpPk').oninput = function(){ S.spPk = this.value; S.spPkEd = true; upd(); }; $('mSpRt').oninput = function(){ S.spRt = this.value; upd(); }; $('mSpDd').onchange = function(){ S.spDd = this.checked; upd(); }; }
   if($('mPrice')){
     $('mPrice').oninput = function(){ S.price = this.value; S.priceEdited = true; upd(); };
     $('mVendor').oninput = function(){   // 打的廠商是買過的那家，而且單價還沒自己改過 → 帶入那家上次的單價
@@ -392,14 +492,24 @@ function drawMove(){
 function doMove(){
   var q = n2(S.qty); if(!(q>0)){ toast('數量要大於 0'); return; }
   if(S.date && S.date > today()){ toast('日期不能是未來'); return; }
+  var spB = S.type==='in' && S.sp ? bOf(S.it) : null, spPk = n2(S.spPk), spRt = n2(S.spRt);
+  if(spB){
+    if(!(spPk>0)){ toast('要分裝的數量要大於 0（不分裝請取消勾選）'); return; }
+    if(!(spRt>0)){ toast('請填 1 '+esc(S.it.unit)+' = 幾'+esc(spB.unit)); return; }
+    if(S.spDd && spPk > S.it.qty + q + 1e-9){ toast('原料只有 '+fmt(S.it.qty+q)+' '+esc(S.it.unit)+'，不夠拆'); return; }
+  }
   BUSY = true; drawMove();
   call('stockMove', PW, { row:S.it.row, name:S.it.name, type:S.type, qty:q, date:S.date, price:S.type==='in'?n2(S.price):0, vendor:S.type==='in'?String(S.vendor||'').trim():'', note:S.note, force: !!S.confirmOver })
     .then(function(r){
-      BUSY = false; ITEMS = r.items; var it = r.item, inn = S.type==='in', again = S.viaScan;
+      ITEMS = r.items; var it = r.item, inn = S.type==='in', again = S.viaScan;
       if(inn && S.vendor && VENDORS.indexOf(S.vendor.trim())<0){ VENDORS.push(S.vendor.trim()); setVendors(); }
       LAST = (inn?'✅ 已入庫 ':'✅ 已出庫 ')+'<b>'+esc(it.name)+'</b> '+(inn?'+':'−')+fmt(q)+esc(it.unit)+'，現在 <b>'+fmt(it.qty)+'</b> '+esc(it.unit)+(isLow(it)?' <span class="lowtag">要補貨</span>':'');
-      $('mS').classList.remove('show'); LOG = null; draw(); toast(LAST);
-      if(CONT && again && TAB==='scan') setTimeout(function(){ startScan(onCode); }, 600);
+      var fin = function(){ BUSY = false; $('mS').classList.remove('show'); LOG = null; draw(); toast(LAST, spB ? 4500 : 2600); if(CONT && again && TAB==='scan') setTimeout(function(){ startScan(onCode); }, 600); };
+      if(!spB) return fin();
+      return call('stockSplit', PW, { row:it.row, name:it.name, packs:spPk, ratio:spRt, deduct:S.spDd, date:S.date }).then(function(s2){
+        ITEMS = s2.items; LAST += '<br>✂️ 分裝 <b>'+esc(s2.b.name)+'</b> +'+fmt(s2.portions)+esc(s2.b.unit)+'，現在 <b>'+fmt(s2.b.qty)+'</b> '+esc(s2.b.unit)+(S.spDd?'；原料剩 '+fmt(s2.raw.qty)+esc(s2.raw.unit):'');
+        fin();
+      }, function(e2){ LAST += '<br>⚠️ 入庫好了，但分裝沒成功：'+esc(e2.message)+'（可以到「庫存」點原料再按「分裝轉換」）'; fin(); });
     }).catch(function(e){
       BUSY = false; var m = String(e.message||'');
       if(/^OVER\|/.test(m)){ S.overQty = Number(m.split('|')[1]) || 0; S.confirmOver = true; drawMove(); return; }
@@ -576,6 +686,50 @@ function print58(list){
   }).catch(function(e){ toast(e.message); });
 }
 
+/* ---------- 分裝轉換：原料拆成分裝（包數、份數每次都能改，可選要不要扣原料） ---------- */
+function openSplit(raw){
+  var b = bOf(raw); if(!b){ toast('找不到分裝品項 '+esc(raw.code)+'B'); return; }
+  S = { k:'split', raw:raw, b:b, packs:'1', ratio: raw.ratio ? String(raw.ratio) : '', deduct:true, date: today(), note:'' };
+  drawSplit(); $('mS').classList.add('show');
+}
+function drawSplit(){
+  var r = S.raw, b = S.b;
+  var h = '<h3>✂️ 分裝轉換</h3><div class="sub">從原料拆成分裝，數量和份數每次都可以改</div>';
+  h += '<div class="card"><div class="sub">從原料</div><b>'+esc(r.code)+' '+esc(r.name)+'</b><div class="sub">目前 '+fmt(r.qty)+' '+esc(r.unit)+(r.price?'・單價 '+money(r.price):'')+'</div></div>';
+  h += '<div style="text-align:center;font-size:20px;color:var(--mut);margin-top:6px">⬇</div>';
+  h += '<div class="card splitbox" style="margin-top:6px"><div class="sub">轉成分裝</div><b>'+esc(b.code)+' '+esc(b.name)+'</b><div class="sub">目前 '+fmt(b.qty)+' '+esc(b.unit)+'</div></div>';
+  h += '<div class="sec two"><div><div class="t">要拆幾'+esc(r.unit)+'</div><input class="fld" id="sPk" type="number" inputmode="decimal" step="any" min="0" value="'+esc(S.packs)+'"></div>'
+    + '<div><div class="t">1 '+esc(r.unit)+' = 幾'+esc(b.unit)+(r.ratio?'（上次 '+fmt(r.ratio)+'）':'')+'</div><input class="fld" id="sRt" type="number" inputmode="decimal" step="any" min="0" value="'+esc(S.ratio)+'" placeholder="例如 10"></div></div>';
+  h += '<label class="chk"><input type="checkbox" id="sDd" '+(S.deduct?'checked':'')+'> 從原料庫存扣掉</label><div class="note">不勾＝原料不扣，只加分裝（例如原料之前沒入庫）</div>';
+  h += '<div class="sec two"><div><div class="t">日期</div><input class="fld" id="sDate" type="date" max="'+today()+'" value="'+esc(S.date)+'"></div><div><div class="t">備註（可不填）</div><input class="fld" id="sNote" value="'+esc(S.note)+'"></div></div>';
+  h += '<div class="amt" id="sRes"></div>';
+  h += '<div class="btns"><button class="bgray" data-k="close">取消</button><button class="bstk" data-k="sgo"'+(BUSY?' disabled':'')+'>'+(BUSY?'儲存中…':'確認轉換')+'</button></div>';
+  $('sh').innerHTML = h;
+  var upd = function(){
+    var pk = n2(S.packs), rt = n2(S.ratio);
+    $('sRes').innerHTML = '原料：'+fmt(r.qty)+' → <b>'+fmt(S.deduct ? r.qty-pk : r.qty)+'</b> '+esc(r.unit)+(S.deduct?'':'（不扣）')+'<br>分裝：'+fmt(b.qty)+' → <b>'+fmt(b.qty+pk*rt)+'</b> '+esc(b.unit)
+      + (r.price&&rt ? '<br>每'+esc(b.unit)+'成本 '+fmt(r.price/rt)+'元' : '') + (S.deduct && pk > r.qty ? '<div class="warn">原料只有 '+fmt(r.qty)+' '+esc(r.unit)+'，不夠拆</div>' : '');
+  };
+  $('sPk').oninput = function(){ S.packs = this.value; upd(); };
+  $('sRt').oninput = function(){ S.ratio = this.value; upd(); };
+  $('sDd').onchange = function(){ S.deduct = this.checked; upd(); };
+  $('sDate').oninput = function(){ S.date = this.value; };
+  $('sNote').oninput = function(){ S.note = this.value; };
+  upd();
+}
+function doSplit(){
+  var pk = n2(S.packs), rt = n2(S.ratio), r = S.raw;
+  if(!(pk>0)){ toast('要拆的數量要大於 0'); return; }
+  if(!(rt>0)){ toast('請填 1 '+esc(r.unit)+' = 幾'+esc(S.b.unit)); return; }
+  if(S.deduct && pk > r.qty + 1e-9){ toast('原料只有 '+fmt(r.qty)+' '+esc(r.unit)+'，不夠拆'); return; }
+  if(S.date && S.date > today()){ toast('日期不能是未來'); return; }
+  BUSY = true; drawSplit();
+  call('stockSplit', PW, { row:r.row, name:r.name, packs:pk, ratio:rt, deduct:S.deduct, date:S.date, note:S.note }).then(function(x){
+    BUSY = false; ITEMS = x.items; $('mS').classList.remove('show'); LOG = null; draw();
+    toast('✅ 已分裝 <b>'+esc(x.b.name)+'</b> +'+fmt(x.portions)+esc(x.b.unit)+'，現在 <b>'+fmt(x.b.qty)+'</b> '+esc(x.b.unit)+(S.deduct?'<br>原料剩 '+fmt(x.raw.qty)+esc(x.raw.unit):''), 4500);
+  }).catch(function(e){ BUSY = false; drawSplit(); toast(esc(e.message)); });
+}
+
 /* ---------- 品項 ---------- */
 function openPick(it){
   S = { k:'pick', it:it };
@@ -583,7 +737,10 @@ function openPick(it){
     + (it.vendor||it.price ? '<div class="sub">'+(it.vendor?'廠商 '+esc(it.vendor):'')+(it.price?'　最近單價 '+fmt(it.price):'')+'</div>' : '')
     + '<div class="sub">最近出庫 '+(it.lastOut||'—')+'　最近入庫 '+(it.lastIn||'—')+(isIdle(it)||isStale(it)?'　<b style="color:#8a5a00">💤 '+idleText(it)+'</b>':'')+'</div>'
     + (it.off ? '<div class="sub" style="color:var(--bad);font-weight:700">這個品項已停用（列表平常不顯示）</div>' : '')
+    + (bOf(it) ? '<div class="card splitbox" style="margin-top:10px">✂️ 分裝 '+esc(bOf(it).code)+'：目前 <b>'+fmt(bOf(it).qty)+'</b> '+esc(bOf(it).unit)+(it.ratio?'　（上次 1'+esc(it.unit)+'='+fmt(it.ratio)+esc(bOf(it).unit)+'）':'')+'</div>' : '')
+    + (rawOf(it) ? '<div class="card splitbox" style="margin-top:10px">來自原料 '+esc(rawOf(it).code)+' '+esc(rawOf(it).name)+'：目前 <b>'+fmt(rawOf(it).qty)+'</b> '+esc(rawOf(it).unit)+'</div>' : '')
     + '<div class="btns"><button class="bin" data-k="pin">⬇ 入庫</button><button class="bout" data-k="pout">⬆ 出庫</button></div>'
+    + (bOf(it) || rawOf(it) ? '<div class="btns" style="margin-top:8px"><button class="bstk" data-k="psplit">✂️ 分裝轉換</button><button class="bgray" data-k="pjump">'+(bOf(it)?'看分裝品項':'看原料')+'</button></div>' : '')
     + '<div class="btns" style="margin-top:8px"><button class="bstk" data-k="plabel">🖨 印標籤</button><button class="bstk" data-k="pedit">✏️ 修改品項</button></div>'
     + '<div class="btns" style="margin-top:8px"><button class="'+(it.off?'bin':'bgray')+'" data-k="poff">'+(it.off?'↩ 恢復使用':'⏸ 停用')+'</button><button class="bgray" data-k="close">關閉</button></div>';
   $('sh').innerHTML = h; $('mS').classList.add('show');
@@ -635,6 +792,7 @@ $('sh').addEventListener('click', function(e){
     else if(k==='la4' || k==='l58'){ var list = labelList(); if(!list.length){ toast('請先勾選要印的品項'); return; } if(k==='la4') printA4(list); else print58(list); }
     return;
   }
+  if(S.k==='split'){ if(k==='sgo') doSplit(); return; }
   if(S.k==='move'){
     if(k==='minus'){ S.qty = String(Math.max(0, n2(S.qty)-1)); S.confirmOver = false; drawMove(); }
     else if(k==='plus'){ S.qty = String(n2(S.qty)+1); S.confirmOver = false; drawMove(); }
@@ -645,6 +803,8 @@ $('sh').addEventListener('click', function(e){
     var it = S.it;
     if(k==='pin'||k==='pout'){ MODE = k==='pin'?'in':'out'; ls('stk_mode', MODE); openMove(it); S.type = MODE; drawMove(); }
     else if(k==='pedit') openItem(it, null);
+    else if(k==='psplit') openSplit(rawOf(it) || it);
+    else if(k==='pjump'){ var j = bOf(it) || rawOf(it); if(j) openPick(j); }
     else if(k==='plabel') openLabels([it.row]);
     else if(k==='poff'){ var on = !it.off; b.disabled = true; call('stockSetOff', PW, it.row, it.name, on).then(function(r){ ITEMS = r.items; $('mS').classList.remove('show'); toast((on?'已停用：':'已恢復：')+esc(it.name)+(on?'<br>要找它：搜尋品名，或看「已停用」':'')); draw(); }).catch(function(e){ b.disabled = false; toast(esc(e.message)); }); }
   } else if(S.k==='item'){
