@@ -278,7 +278,7 @@ function doDelete(b){
 
 /* ---------- 限量份數（賣完自動完售） ---------- */
 function tabsHtml(){ return '<div class="tabs"><button data-tab="menu" class="'+(TAB==='menu'?'on':'')+'">🍳 菜單</button><button data-tab="limit" class="'+(TAB==='limit'?'on':'')+'">🔢 限量</button><button data-tab="bom" class="'+(TAB==='bom'?'on':'')+'">🥄 用料</button></div>'; }
-function switchTab(t){ TAB = t; try{ history.replaceState(null, '', t==='limit' ? '#limit' : t==='bom' ? '#bom' : location.pathname); }catch(e){} if(t==='limit' && !LIM) loadLim(); else if(t==='bom' && !BOM) loadBom(); else draw(); }
+function switchTab(t){ TAB = t; try{ history.replaceState(null, '', t==='limit' ? '#limit' : t==='bom' ? '#bom' : location.pathname); }catch(e){} if(t==='limit' && !LIM) loadLim(); else if(t==='bom') loadBom(); else draw(); }   // 用料每次打開都重新讀，庫存新建的分裝品項馬上選得到
 
 /* ---------- 🥄 用料：每個菜單品項點一份用掉哪些分裝料（以菜單為準），每樣可以單獨開關要不要扣 ---------- */
 function loadBom(){
@@ -355,6 +355,8 @@ function openBom(name, addon){
   BE = { name:name, addon:addon, m:m, on: rs.length ? bomOnOf(rs) : false, blocks:blocks,
          notes: rs.map(function(r){ return [r.miss, r.ask].filter(Boolean).join('　'); }).filter(Boolean) };
   drawBomEdit(); $('mBom').classList.add('show');
+  var cur = BE;   // 背景再讀一次庫存清單：剛在庫存頁新建的分裝品項也會出現在選單裡
+  call('bomList', PW).then(function(r){ BOM.stock = r.stock; BOM.on = r.on; if(BE===cur && $('mBom').classList.contains('show')) drawBomEdit(); }).catch(function(){});
 }
 function stockOpts(sel){
   var sp = (BOM.stock||[]).filter(function(s){ return s.b; }), rw = (BOM.stock||[]).filter(function(s){ return !s.b; });
