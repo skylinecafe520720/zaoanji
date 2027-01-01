@@ -740,13 +740,15 @@ function openPick(it){
     + (bOf(it) ? '<div class="card splitbox" style="margin-top:10px">✂️ 分裝 '+esc(bOf(it).code)+'：目前 <b>'+fmt(bOf(it).qty)+'</b> '+esc(bOf(it).unit)+(it.ratio?'　（上次 1'+esc(it.unit)+'='+fmt(it.ratio)+esc(bOf(it).unit)+'）':'')+'</div>' : '')
     + (rawOf(it) ? '<div class="card splitbox" style="margin-top:10px">來自原料 '+esc(rawOf(it).code)+' '+esc(rawOf(it).name)+'：目前 <b>'+fmt(rawOf(it).qty)+'</b> '+esc(rawOf(it).unit)+'</div>' : '')
     + '<div class="btns"><button class="bin" data-k="pin">⬇ 入庫</button><button class="bout" data-k="pout">⬆ 出庫</button></div>'
-    + (bOf(it) || rawOf(it) ? '<div class="btns" style="margin-top:8px"><button class="bstk" data-k="psplit">✂️ 分裝轉換</button><button class="bgray" data-k="pjump">'+(bOf(it)?'看分裝品項':'看原料')+'</button></div>' : '')
+    + (bOf(it) || rawOf(it) ? '<div class="btns" style="margin-top:8px"><button class="bstk" data-k="psplit">✂️ 分裝轉換</button><button class="bgray" data-k="pjump">'+(bOf(it)?'看分裝品項':'看原料')+'</button></div>'
+       : !isB(it) && it.code ? '<div class="btns" style="margin-top:8px"><button class="bgray" data-k="pmksp">✂️ 建立分裝品項</button></div>' : '')
     + '<div class="btns" style="margin-top:8px"><button class="bstk" data-k="plabel">🖨 印標籤</button><button class="bstk" data-k="pedit">✏️ 修改品項</button></div>'
     + '<div class="btns" style="margin-top:8px"><button class="'+(it.off?'bin':'bgray')+'" data-k="poff">'+(it.off?'↩ 恢復使用':'⏸ 停用')+'</button><button class="bgray" data-k="close">關閉</button></div>';
   $('sh').innerHTML = h; $('mS').classList.add('show');
 }
 function openItem(it, after, fromScan){
-  S = { k:'item', row:it.row, oldName:it.name, code:it.code||'', name:it.name||'', unit:it.unit||'個', safety: it.safety ? String(it.safety) : '', vendor:it.vendor||'', note:it.note||'', after:after, fromScan:!!fromScan, del:false };
+  S = { k:'item', row:it.row, oldName:it.name, code:it.code||'', name:it.name||'', unit:it.unit||'個', safety: it.safety ? String(it.safety) : '', vendor:it.vendor||'', note:it.note||'', after:after, fromScan:!!fromScan, del:false,
+        price:'', sp:!it.row, spUnit:'份', spRatio:'' };   // 新增時：單價、同時建立分裝品項
   drawItem(); $('mS').classList.add('show');
 }
 function drawItem(){
@@ -758,21 +760,68 @@ function drawItem(){
      + '<div><div class="t">常用廠商</div><input class="fld" id="iVendor" list="vlist" value="'+esc(S.vendor)+'"></div></div>';
   h += '<div class="sec"><div class="t">條碼／QR 編號（商品上有條碼可以掃進來；沒有就空著，自動產生）</div><div class="row2" style="margin-top:0"><input id="iCode" value="'+esc(S.code)+'" placeholder="空著會自動產生 QR 編號"><button data-k="icode">📷 掃</button></div></div>';
   h += '<div class="sec"><div class="t">備註</div><input class="fld" id="iNote" value="'+esc(S.note)+'" placeholder="例如：放冷藏、一箱 30 顆"></div>';
+  if(!S.row){
+    h += '<div class="sec"><div class="t">單價（可不填，入庫時也能填）</div><input class="fld" id="iPrice" type="number" inputmode="decimal" step="any" min="0" value="'+esc(S.price)+'"></div>';
+    h += spBox(S.code ? S.code : '（自動編號）', S.name, S.unit, S.vendor, n2(S.price));
+  }
   h += '<div class="btns">'+(S.row?'<button class="bdel'+(S.del?' sure':'')+'" data-k="idel">'+(S.del?'確定刪除？':'刪除')+'</button>':'')+'<button class="bgray" data-k="close">取消</button><button class="bstk" data-k="isave"'+(BUSY?' disabled':'')+'>'+(BUSY?'儲存中…':(S.after?'存好，接著'+(MODE==='in'?'入庫':'出庫'):'💾 儲存'))+'</button></div>';
   $('sh').innerHTML = h;
-  [['iName','name'],['iSafe','safety'],['iVendor','vendor'],['iCode','code'],['iNote','note'],['iUnit','unit']].forEach(function(p){ var el=$(p[0]); if(el) el.oninput=function(){ S[p[1]] = el.value; }; });
+  [['iName','name'],['iSafe','safety'],['iVendor','vendor'],['iCode','code'],['iNote','note'],['iUnit','unit'],['iPrice','price']].forEach(function(p){ var el=$(p[0]); if(el) el.oninput=function(){ S[p[1]] = el.value; spPrev(S.code ? S.code : '（自動編號）', S.name, S.unit, S.vendor, n2(S.price)); }; });
+  spBind(function(){ spPrev(S.code ? S.code : '（自動編號）', S.name, S.unit, S.vendor, n2(S.price)); }, drawItem);
   if(!S.name) setTimeout(function(){ var n=$('iName'); n && n.focus(); }, 80);
+}
+/* 同時建立分裝品項：新增品項、補建分裝共用 */
+function spBox(code, name, unit, vendor, price){
+  var h = '<div class="card splitbox"><label class="chk" style="margin:0"><input type="checkbox" id="spOn" '+(S.sp?'checked':'')+'><span><b>✂️ 同時建立分裝品項</b></span></label>';
+  if(S.sp) h += '<div class="sec two"><div><div class="t">分裝單位</div><input class="fld" id="spUnit" value="'+esc(S.spUnit)+'"></div>'
+    + '<div><div class="t">1 '+esc(unit||'單位')+' = 幾'+esc(S.spUnit||'份')+'（可先不填）</div><input class="fld" id="spRatio" type="number" inputmode="decimal" step="any" min="0" value="'+esc(S.spRatio)+'"></div></div>'
+    + '<div class="note" id="spPrev" style="margin:8px 0 0"></div>';
+  return h + '</div>';
+}
+function spPrev(code, name, unit, vendor, price){
+  var el = $('spPrev'); if(!el) return; var rt = n2(S.spRatio), su = String(S.spUnit||'').trim()||'份';
+  el.innerHTML = '會一起建立：<b>'+esc(code)+(code.indexOf('（')<0?'B':'＋B')+'　分裝'+esc(String(name||'').trim()||'（品名）')+'</b><br>單位 '+esc(su)+(String(vendor||'').trim()?'・廠商 '+esc(vendor):'')
+    + (rt>0&&price>0?'・每'+esc(su)+' '+fmt(price/rt)+'元':'')+(rt>0?'<br>分裝轉換預設 1'+esc(unit||'單位')+' = '+fmt(rt)+esc(su):'');
+}
+function spBind(upd, redraw){
+  var c = $('spOn'); if(c) c.onchange = function(){ S.sp = this.checked; redraw(); };
+  var u = $('spUnit'); if(u) u.oninput = function(){ S.spUnit = this.value; upd(); };
+  var r = $('spRatio'); if(r) r.oninput = function(){ S.spRatio = this.value; upd(); };
+  upd();
+}
+function openMakeSplit(it){
+  S = { k:'mksp', it:it, sp:true, spUnit:'份', spRatio: it.ratio ? String(it.ratio) : '' };
+  drawMakeSplit(); $('mS').classList.add('show');
+}
+function drawMakeSplit(){
+  var it = S.it;
+  var h = '<h3>✂️ 建立分裝品項</h3><div class="sub">原料：'+esc(it.code)+' '+esc(it.name)+'</div>';
+  h += '<div class="sec two"><div><div class="t">分裝單位</div><input class="fld" id="spUnit" value="'+esc(S.spUnit)+'"></div>'
+    + '<div><div class="t">1 '+esc(it.unit)+' = 幾'+esc(S.spUnit||'份')+'（可先不填）</div><input class="fld" id="spRatio" type="number" inputmode="decimal" step="any" min="0" value="'+esc(S.spRatio)+'"></div></div>'
+    + '<div class="note" id="spPrev" style="margin:8px 0 0"></div>';
+  h += '<div class="btns"><button class="bgray" data-k="close">取消</button><button class="bstk" data-k="mkgo"'+(BUSY?' disabled':'')+'>'+(BUSY?'建立中…':'建立')+'</button></div>';
+  $('sh').innerHTML = h;
+  spBind(function(){ spPrev(it.code, it.name, it.unit, it.vendor, it.price); }, drawMakeSplit);
+}
+function doMakeSplit(){
+  var it = S.it; BUSY = true; drawMakeSplit();
+  call('stockMakeSplit', PW, { row:it.row, name:it.name, unit:String(S.spUnit||'').trim()||'份', ratio:n2(S.spRatio) }).then(function(r){
+    BUSY = false; ITEMS = r.items; $('mS').classList.remove('show'); draw();
+    toast('✅ 已建立分裝品項 <b>'+esc(r.code)+' '+esc(r.name)+'</b><br>可以在「庫存」點它印 QR 標籤', 4500);
+  }).catch(function(e){ BUSY = false; drawMakeSplit(); toast(esc(e.message)); });
 }
 function saveItem(){
   var name = String(S.name||'').trim(); if(!name){ toast('請填品名'); return; }
   BUSY = true; drawItem();
-  call('stockSaveItem', PW, { row:S.row, oldName:S.oldName, code:S.code, name:name, unit:String(S.unit||'').trim()||'個', safety:n2(S.safety), vendor:String(S.vendor||'').trim(), note:S.note })
+  var spOn = !S.row && S.sp;
+  call('stockSaveItem', PW, { row:S.row, oldName:S.oldName, code:S.code, name:name, unit:String(S.unit||'').trim()||'個', safety:n2(S.safety), vendor:String(S.vendor||'').trim(), note:S.note,
+                              price:n2(S.price), split:spOn, splitUnit:String(S.spUnit||'').trim()||'份', splitRatio:n2(S.spRatio) })
     .then(function(r){
       BUSY = false; ITEMS = r.items; var it = ITEMS.find(function(x){ return x.row === r.row; }), after = S.after;
       if(S.vendor && VENDORS.indexOf(S.vendor.trim())<0){ VENDORS.push(S.vendor.trim()); setVendors(); }
       $('mS').classList.remove('show'); draw();
       var auto = it && !String(S.code||'').trim();
-      toast((S.row?'已更新：':'已建立：')+esc(name)+(auto?'<br>QR 編號 '+esc(it.code)+'，可以在「庫存」點它印標籤':''), auto ? 4500 : 2600);
+      toast((S.row?'已更新：':'已建立：')+esc(name)+(spOn&&it?'<br>＋ 分裝品項 '+esc(it.code)+'B 分裝'+esc(name):'')+(auto?'<br>QR 編號 '+esc(it.code)+'，可以在「庫存」點它印標籤':''), auto||spOn ? 4500 : 2600);
       if(after && it) after(it);
     }).catch(function(e){ BUSY = false; drawItem(); toast(esc(e.message)); });
 }
@@ -793,6 +842,7 @@ $('sh').addEventListener('click', function(e){
     return;
   }
   if(S.k==='split'){ if(k==='sgo') doSplit(); return; }
+  if(S.k==='mksp'){ if(k==='mkgo') doMakeSplit(); return; }
   if(S.k==='move'){
     if(k==='minus'){ S.qty = String(Math.max(0, n2(S.qty)-1)); S.confirmOver = false; drawMove(); }
     else if(k==='plus'){ S.qty = String(n2(S.qty)+1); S.confirmOver = false; drawMove(); }
@@ -804,6 +854,7 @@ $('sh').addEventListener('click', function(e){
     if(k==='pin'||k==='pout'){ MODE = k==='pin'?'in':'out'; ls('stk_mode', MODE); openMove(it); S.type = MODE; drawMove(); }
     else if(k==='pedit') openItem(it, null);
     else if(k==='psplit') openSplit(rawOf(it) || it);
+    else if(k==='pmksp') openMakeSplit(it);
     else if(k==='pjump'){ var j = bOf(it) || rawOf(it); if(j) openPick(j); }
     else if(k==='plabel') openLabels([it.row]);
     else if(k==='poff'){ var on = !it.off; b.disabled = true; call('stockSetOff', PW, it.row, it.name, on).then(function(r){ ITEMS = r.items; $('mS').classList.remove('show'); toast((on?'已停用：':'已恢復：')+esc(it.name)+(on?'<br>要找它：搜尋品名，或看「已停用」':'')); draw(); }).catch(function(e){ b.disabled = false; toast(esc(e.message)); }); }
